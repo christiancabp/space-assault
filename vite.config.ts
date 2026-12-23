@@ -1,6 +1,13 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { decidePilot } from './api/pilot.ts'
+import {
+  RATE_LIMIT,
+  clientKey,
+  createRateLimiter,
+  decidePilot,
+  isSameOrigin,
+  sanitizeState,
+} from './api/pilot.ts'
 
 /**
  * Dev-only: serve POST /api/pilot from the Vite dev server so the AI pilot works
@@ -9,6 +16,11 @@ import { decidePilot } from './api/pilot.ts'
  * The key is read server-side (this Node process) and never reaches the client bundle.
  */
 function pilotDevApi(apiKey: string): Plugin {
+  // Same guards as production (see api/pilot.ts). Without them, any web page
+  // open in the developer's browser could POST to localhost and spend the key.
+  const limiter = createRateLimiter(RATE_LIMIT)
+  const MAX_BODY_BYTES = 8 * 1024
+
   return {
     name: 'pilot-dev-api',
     apply: 'serve',
@@ -17,6 +29,24 @@ function pilotDevApi(apiKey: string): Plugin {
         if (req.method !== 'POST') {
           res.statusCode = 405
           res.end('Method not allowed')
+          return
+        }
+        const fetchSite = req.headers['sec-fetch-site']
+        if (
+          !isSameOrigin(
+            req.headers.origin,
+            req.headers.host,
+            Array.isArray(fetchSite) ? fetchSite[0] : fetchSite,
+            server.config.server.https ? 'https' : 'http'
+          )
+        ) {
+          res.statusCode = 403
+          res.end('Forbidden')
+          return
+        }
+        if (!limiter.take(clientKey(req.socket.remoteAddress), Date.now()).ok) {
+          res.statusCode = 429
+          res.end('Too many requests')
           return
         }
         if (!apiKey) {
@@ -29,12 +59,36 @@ function pilotDevApi(apiKey: string): Plugin {
         }
 
         let body = ''
+        let tooLarge = false
         req.on('data', (chunk) => {
+          // A grid snapshot is a few hundred bytes; stop reading anything huge
+          if (tooLarge) return
           body += chunk
+          if (body.length > MAX_BODY_BYTES) {
+            tooLarge = true
+            body = ''
+          }
         })
         req.on('end', async () => {
+          if (tooLarge) {
+            res.statusCode = 413
+            res.end('Payload too large')
+            return
+          }
           try {
-            const { state } = JSON.parse(body || '{}')
+            // Validate first, then claim the paid call: junk costs nothing,
+            // and the budget is checked at the moment of spending
+            const state = sanitizeState(JSON.parse(body || '{}')?.state)
+            if (!state) {
+              res.statusCode = 400
+              res.end('Missing or invalid "state" in request body')
+              return
+            }
+            if (!limiter.spend()) {
+              res.statusCode = 429
+              res.end('Too many requests')
+              return
+            }
             const decision = await decidePilot(state, apiKey)
             res.setHeader('content-type', 'application/json')
             res.end(JSON.stringify(decision))
