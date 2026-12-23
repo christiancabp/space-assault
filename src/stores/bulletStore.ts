@@ -11,7 +11,7 @@
  */
 
 import { create } from 'zustand';
-import type { Bullet, Vector3 } from '../types/game.types';
+import type { Bullet, Enemy, Vector3 } from '../types/game.types';
 import { GAME_CONFIG } from '../config';
 
 interface BulletState {
@@ -74,5 +74,30 @@ export function createPlayerBullet(playerPosition: Vector3): Bullet {
       z: -GAME_CONFIG.BULLET_SPEED, // Moving away from player (negative Z)
     },
     ownerId: 'player',
+  };
+}
+
+// Bolt ids only need to be unique among live bullets; a counter is enough
+let boltCounter = 0;
+
+/**
+ * Helper function to create an invader's bolt.
+ * It keeps the shooter's x/y and only travels in z, toward the ship - the
+ * same lane rule the invaders follow - so leaving that lane dodges it.
+ */
+export function createEnemyBolt(shooter: Pick<Enemy, 'id' | 'position'>): Bullet {
+  return {
+    id: `bolt-${boltCounter++}`,
+    position: {
+      x: shooter.position.x,
+      y: shooter.position.y,
+      z: shooter.position.z + 1, // Leaves from just in front of the invader
+    },
+    velocity: {
+      x: 0,
+      y: 0,
+      z: GAME_CONFIG.ENEMY_FIRE.boltSpeed, // Toward the player (positive Z)
+    },
+    ownerId: shooter.id,
   };
 }

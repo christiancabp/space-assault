@@ -13,11 +13,13 @@
  * Suspense boundary in ShipPreviewCanvas).
  */
 
+import { useLayoutEffect } from 'react';
 import { Clone, useGLTF } from '@react-three/drei';
 import { getShipConfig } from '../config/shipConfigs';
 import { usePlayerStore } from '../stores/playerStore';
 import { EnginePropulsion } from '../effects';
 import type { ShipId } from '../types/ship.types';
+import { applyShipLook } from './shipMaterials';
 
 interface ShipModelProps {
   shipId: ShipId;
@@ -26,6 +28,14 @@ interface ShipModelProps {
 export function ShipModel({ shipId }: ShipModelProps) {
   const config = getShipConfig(shipId);
   const { scene } = useGLTF(config.modelPath);
+
+  // Per-ship material adjustments (see ShipConfig.glow / metalness). The
+  // clones below share the loaded model's materials, so this reaches every
+  // copy; done before paint.
+  const { glow, metalness } = config;
+  useLayoutEffect(() => {
+    applyShipLook(scene, { glow, metalness });
+  }, [scene, glow, metalness]);
 
   return (
     <group dispose={null}>

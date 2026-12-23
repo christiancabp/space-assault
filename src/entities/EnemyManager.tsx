@@ -15,6 +15,7 @@ import { useEnemyStore } from '../stores/enemyStore';
 import { useGameStore } from '../stores/gameStore';
 import { Enemy } from './Enemy';
 import { tickSectors } from '../game/sectorRuntime';
+import { tickEnemyFire } from '../game/enemyFireRuntime';
 
 export function EnemyManager() {
   // Store state
@@ -29,6 +30,9 @@ export function EnemyManager() {
     // sectorDirector (module-level, on the game clock), so a pause neither
     // restarts them nor bursts a spawn. This is the only spawner.
     tickSectors();
+
+    // Then the invaders' own fire: who winds up, whose bolt leaves
+    tickEnemyFire();
   });
 
   return (

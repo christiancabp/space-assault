@@ -12,7 +12,7 @@
  * - Removes self from store when out of bounds
  */
 
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Bullet as BulletType } from '../types/game.types';
@@ -20,13 +20,21 @@ import { useBulletStore } from '../stores/bulletStore';
 import { useGameStore } from '../stores/gameStore';
 import { gameClock } from '../game/gameClock';
 import { GAME_CONFIG } from '../config';
+import { LandingRing } from '../effects/LandingRing';
 
 interface BulletProps {
   bullet: BulletType;
 }
 
 export function Bullet({ bullet }: BulletProps) {
-  const meshRef = useRef<THREE.Mesh>(null);
+  // The player's shot is a single mesh, an invader's bolt a small group
+  const meshRef = useRef<THREE.Object3D>(null);
+  const isBolt = bullet.ownerId !== 'player';
+  // Bolt only: its orb + tail, which throb
+  const orbRef = useRef<THREE.Group>(null);
+  // Where it was launched from. Kept from the first render: bullet.position
+  // follows the store, which this component rewrites every frame.
+  const [launchZ] = useState(bullet.position.z);
   const removeBullet = useBulletStore((state) => state.removeBullet);
 
   // Set initial position from props
@@ -65,17 +73,71 @@ export function Bullet({ bullet }: BulletProps) {
       z: meshRef.current.position.z,
     });
 
-    // Check bounds - remove if out of play area
+    if (isBolt) {
+      // The orb throbs so it reads as live and dangerous, not as scenery
+      orbRef.current?.scale.setScalar(1 + 0.14 * Math.sin(gameClock.elapsed * 16));
+    }
+
+    // Check bounds - remove if out of play area. A bolt goes just behind the
+    // ship (it can no longer hit anything); a shot goes at the far end.
     const z = meshRef.current.position.z;
-    if (z < GAME_CONFIG.BULLET_DESPAWN_Z || z > GAME_CONFIG.DESPAWN_Z) {
+    const behindLimit = isBolt ? GAME_CONFIG.ENEMY_FIRE.despawnZ : GAME_CONFIG.DESPAWN_Z;
+    if (z < GAME_CONFIG.BULLET_DESPAWN_Z || z > behindLimit) {
       removeBullet(bullet.id);
     }
   });
 
-  const { BULLET_SIZE, COLORS } = GAME_CONFIG;
+  const { BULLET_SIZE, COLORS, ENEMY_FIRE } = GAME_CONFIG;
+
+  if (isBolt) {
+    // An invader's bolt: a glowing amber orb with a fading tail behind it.
+    // Bigger, rounder and a different colour from the player's thin red
+    // shots, so it is never mistaken for one. Unlit + not tone-mapped so the
+    // bloom pass picks it up at any distance.
+    return (
+      <group ref={meshRef}>
+        <group ref={orbRef}>
+        <mesh>
+          <sphereGeometry args={[ENEMY_FIRE.boltRadius, 16, 12]} />
+          <meshStandardMaterial
+            color={ENEMY_FIRE.color}
+            emissive={ENEMY_FIRE.emissive}
+            emissiveIntensity={3}
+            toneMapped={false}
+          />
+        </mesh>
+        {/* Tail: a cone lying along the lane, tip pointing back up-range */}
+        <mesh
+          position={[0, 0, -ENEMY_FIRE.trailLength / 2]}
+          rotation={[-Math.PI / 2, 0, 0]}
+        >
+          <coneGeometry args={[ENEMY_FIRE.boltRadius * 0.8, ENEMY_FIRE.trailLength, 12, 1, true]} />
+          <meshBasicMaterial
+            color={ENEMY_FIRE.emissive}
+            transparent
+            opacity={0.38}
+            depthWrite={false}
+            blending={THREE.AdditiveBlending}
+            side={THREE.DoubleSide}
+            toneMapped={false}
+          />
+        </mesh>
+        </group>
+        {/* Where this bolt will cross the ship's plane */}
+        <LandingRing
+          launchZ={launchZ}
+          color={ENEMY_FIRE.color}
+          radius={ENEMY_FIRE.markerRadius}
+          width={ENEMY_FIRE.markerWidth}
+          glow={ENEMY_FIRE.markerGlow}
+          boost={ENEMY_FIRE.markerBoost}
+        />
+      </group>
+    );
+  }
 
   return (
-    <mesh ref={meshRef}>
+    <mesh ref={meshRef as React.RefObject<THREE.Mesh>}>
       <boxGeometry args={[BULLET_SIZE.x, BULLET_SIZE.y, BULLET_SIZE.z]} />
       <meshStandardMaterial
         color={COLORS.bullet}

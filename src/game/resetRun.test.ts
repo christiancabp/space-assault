@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { enemyFire } from './enemyFire';
+import { GAME_CONFIG as FIRE_CONFIG } from '../config';
 
 // Browser-only side effects pulled in through the collision system
 vi.mock('../audio/soundManager', () => ({ playSfx: vi.fn() }));
@@ -426,5 +428,19 @@ describe('resetRun', () => {
     playABit();
     resetRun();
     expect(usePlayerStore.getState().selectedShipId).toBe('tie-fighter');
+  });
+});
+
+describe('resetRun: enemy fire', () => {
+  it('returns the fire control to the quiet start of a run', () => {
+    enemyFire.nextPickAtMs = 99_999;
+    enemyFire.pending = { id: 'enemy-3', fireAtMs: 100_500 };
+    enemyFire.lastShotAtMs.set('enemy-3', 90_000);
+
+    resetRun();
+
+    expect(enemyFire.nextPickAtMs).toBe(FIRE_CONFIG.ENEMY_FIRE.firstShotDelayMs);
+    expect(enemyFire.pending).toBeNull();
+    expect(enemyFire.lastShotAtMs.size).toBe(0);
   });
 });

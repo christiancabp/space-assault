@@ -32,6 +32,8 @@ export interface Enemy extends Entity {
   // difficulty. It only ever moves in z; x and y stay where it spawned.
   approachSpeed: number;
   attackSpeed: number;
+  // True while it is winding up a shot (the glow before a bolt leaves)
+  charging?: boolean;
 }
 
 // Bullet entity - tracks who fired it for collision logic

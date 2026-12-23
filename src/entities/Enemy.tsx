@@ -35,6 +35,10 @@ export function Enemy({ enemy }: EnemyProps) {
   // Track current phase locally for smooth transitions
   const phaseRef = useRef(enemy.phase);
 
+  // Wind-up glow shown while this invader is about to fire (enemy.charging)
+  const chargeRef = useRef<THREE.Mesh>(null);
+  const chargeStartedAt = useRef<number | null>(null);
+
   // Set initial position from props
   useEffect(() => {
     if (meshRef.current) {
@@ -59,6 +63,19 @@ export function Enemy({ enemy }: EnemyProps) {
 
     // Game time, not the raw frame delta: clamped, and zero while paused
     const delta = gameClock.delta;
+
+    // The telegraph: the glow swells over the wind-up so the player can see
+    // which lane a bolt is about to come down
+    if (chargeRef.current) {
+      if (chargeStartedAt.current === null) chargeStartedAt.current = gameClock.elapsed;
+      const progress = Math.min(
+        1,
+        ((gameClock.elapsed - chargeStartedAt.current) * 1000) / GAME_CONFIG.ENEMY_FIRE.telegraphMs
+      );
+      chargeRef.current.scale.setScalar(0.35 + 1.15 * progress);
+    } else {
+      chargeStartedAt.current = null;
+    }
 
     const { ENEMY_ATTACK_TRIGGER_Z, DESPAWN_Z } = GAME_CONFIG;
 
@@ -104,6 +121,17 @@ export function Enemy({ enemy }: EnemyProps) {
   return (
     <group ref={meshRef}>
       <InvaderModel type={enemy.invaderType} />
+      {enemy.charging && (
+        <mesh ref={chargeRef} position={[0, 0, 0.9]} scale={0.35}>
+          <sphereGeometry args={[GAME_CONFIG.ENEMY_FIRE.boltRadius, 16, 12]} />
+          <meshStandardMaterial
+            color={GAME_CONFIG.ENEMY_FIRE.color}
+            emissive={GAME_CONFIG.ENEMY_FIRE.emissive}
+            emissiveIntensity={3}
+            toneMapped={false}
+          />
+        </mesh>
+      )}
     </group>
   );
 }

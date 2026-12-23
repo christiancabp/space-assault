@@ -36,11 +36,16 @@ export const starVertexShader = /* glsl */ `
 
 export const starFragmentShader = /* glsl */ `
   uniform vec3 uColor;
+  // The distant planet's disc (centre x, y and radius, in pixels; 0 = none)
+  uniform vec3 uPlanetMask;
 
   varying float vAlpha;
   varying float vSeed;
 
   void main() {
+    // Stars are far beyond the planet: never draw one across its face
+    if (uPlanetMask.z > 0.0 && distance(gl_FragCoord.xy, uPlanetMask.xy) < uPlanetMask.z) discard;
+
     // Soft round sprite
     vec2 centered = gl_PointCoord - 0.5;
     float dist = length(centered) * 2.0;

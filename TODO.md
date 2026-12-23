@@ -121,7 +121,14 @@
 
 - [x] Streak multiplier with intercept bonus (consecutive kills build ×1-×8, a leak or a hit resets it,
       a kill on a diving invader pays double; `src/systems/scoring.ts`, `GAME_CONFIG.SCORING`)
-- [ ] Enemy shooting mechanics
+- [x] Enemy shooting mechanics (one telegraphed, slow, straight-line bolt at a time with a landing ring on
+      the ship's plane; faster cadence per sector; held while the AI pilot flies; `src/game/enemyFire.ts`,
+      `GAME_CONFIG.ENEMY_FIRE`)
+- [x] Per-sector atmosphere (nebula hue/tint, fog and coloured lights fade to a new look each sector;
+      vignette + edge colour fringe added to the bloom pass; cool looks only; `src/game/Atmosphere.tsx`,
+      `GAME_CONFIG.ATMOSPHERE`)
+- [x] Sense of travel (drifting nebula, distant planets passing by, shooting stars; `src/effects/SpaceBackdrop.tsx`,
+      `GAME_CONFIG.BACKDROP`)
 - [ ] Power-ups (spread shot, shields)
 - [x] Wave-based spawning (numbered sectors: a set invader count, SECTOR CLEAR, a 3 s breather, 500 x n
       bonus for letting nothing past; `src/game/sectorDirector.ts`, `GAME_CONFIG.SECTORS`)
@@ -131,6 +138,27 @@
 - [x] Difficulty scaling (shorter spawn interval, faster approach and dive, more formations, invader mix
       by sector - the mix weights in `GAME_CONFIG.SECTORS.mix` are starting values to tune)
 - [ ] High score system (localStorage)
+
+### Where things stand (2026-12-23)
+
+Shipped to production in this round: dependency upgrade (Vite 8, TypeScript 6, three r187, Vitest), the pausable
+game clock, streak scoring, sectors and formations, enemy fire with the landing ring, per-sector atmospheres,
+the planet fly-by and shooting stars, per-ship material fixes, the `/api/pilot` abuse guards, and `docs/`.
+
+Open follow-ups, none blocking:
+
+- [ ] **Durable limits for `/api/pilot`.** The in-code rate limit is per warm instance (a brake, not a budget).
+      Add a Vercel Firewall rate-limit rule on `/api/pilot` and a spend cap on the TypeSafe key.
+- [ ] **Tests for the dev middleware** in `vite.config.ts` (it applies the same guards as the function, but
+      only the function's guards are unit-tested).
+- [ ] **Tune by playing.** Sector ramp, enemy-fire cadence, planet pace (`BACKDROP.planets.passSeconds`) and
+      nebula drift were set from numbers and still frames, not from long play sessions.
+- [ ] **Look over the other eight ships** under the new lighting (only Starship got a `glow` / `metalness` fix).
+- [ ] **Portrait / touch pass on a real phone** (enemy bolts, landing ring and planets were checked in an
+      emulated 390 px viewport only).
+- [ ] `engines.node` is still `22.x`; move it when Vercel's default moves.
+- [ ] Next feature candidate: pilot log (personal bests per ship and sector reached), which covers the high
+      score item above.
 
 ---
 

@@ -49,6 +49,14 @@ export interface ShipConfig {
   transform: ShipTransform;
   hitbox: ShipHitbox;
   engines: EngineMount[]; // For future propulsion effects
+  // How strongly the model's own glow map shows (1 = as authored, the
+  // default). Some downloads ship a full-strength emissive map over the whole
+  // hull, which washes the ship out to white under bloom.
+  glow?: number;
+  // The material's metalness (0 = painted, 1 = mirror). A fully metallic hull
+  // shows nothing of itself, only a reflection of the brightest thing around
+  // it: from behind that is one hot white stripe. Left out = as authored.
+  metalness?: number;
 }
 
 

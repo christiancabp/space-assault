@@ -199,6 +199,12 @@ export const SHIP_CONFIGS: Record<ShipId, ShipConfig> = {
       height: 0.7,
       depth: 3,
     },
+    // The model's emissive map covers the whole hull at full strength; as
+    // authored the ship is a white glare. Keep just a hint of it.
+    glow: 0.12,
+    // Authored as a perfect mirror; brought down so the steel hull shows its
+    // own colour and shape instead of one white reflection.
+    metalness: 0.4,
     // Raptor engine cluster at rear
     engines: [
       {

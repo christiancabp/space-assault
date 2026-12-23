@@ -22,6 +22,7 @@ import { GAME_CONFIG } from '../config';
 import { getShipConfig } from '../config';
 import { getInvaderConfig } from '../config/enemyConfigs';
 import { traceEnemy } from '../ai/trace';
+import type { Vector3 } from '../types/game.types';
 import { gameClock } from '../game/gameClock';
 import { boxesIntersectOrPassed, sweptBoxesIntersect, type Hitbox } from './collisionMath';
 import { killPitchRate } from './scoring';
@@ -98,6 +99,26 @@ export function checkCollisions(): void {
   // Track entities to remove (avoid modifying arrays while iterating)
   const bulletsToRemove = new Set<string>();
   const enemiesToRemove = new Set<string>();
+
+  // The ship takes a hit (a ramming invader or a bolt): a life, the feedback,
+  // and a spell of invulnerability
+  let playerHit = false;
+  const hitPlayer = (at: Vector3, burstColor: string) => {
+    playerHit = true;
+    loseLife();
+
+    // Feedback: burst at the impact, heavy shake, explosion layered under
+    // the hit tone for weight
+    spawnExplosion(at, burstColor);
+    addTrauma(GAME_CONFIG.SCREEN_SHAKE.traumaPerHit);
+    playSfx('explosion');
+    playSfx('playerHit');
+
+    // Brief invulnerability (expires at the top of a later frame)
+    setInvulnerable(true);
+    collisionState.invulnerableUntil =
+      gameClock.elapsed + GAME_CONFIG.PLAYER_INVULN_MS / 1000;
+  };
 
   // Check bullet-enemy collisions
   for (const bullet of bullets) {
@@ -186,21 +207,38 @@ export function checkCollisions(): void {
       if (boxesIntersectOrPassed(playerHitbox, playerHitbox.z, enemyHitbox, enemyPrevZ)) {
         // Collision with player!
         enemiesToRemove.add(enemy.id);
-        loseLife();
-
-        // Feedback: burst at the impact, heavy shake, explosion layered
-        // under the hit tone for weight
-        spawnExplosion(enemy.position, GAME_CONFIG.COLORS.bullet);
-        addTrauma(GAME_CONFIG.SCREEN_SHAKE.traumaPerHit);
-        playSfx('explosion');
-        playSfx('playerHit');
-
-        // Brief invulnerability (expires at the top of a later frame)
-        setInvulnerable(true);
-        collisionState.invulnerableUntil =
-          gameClock.elapsed + GAME_CONFIG.PLAYER_INVULN_MS / 1000;
+        hitPlayer(enemy.position, GAME_CONFIG.COLORS.bullet);
 
         // Only one collision per frame
+        break;
+      }
+    }
+  }
+
+  // Check enemy-bolt vs player. After the invader check, and skipped if that
+  // already cost a life this frame: one hit per frame, then invulnerability.
+  // A rolling or blinking ship lets bolts pass through (they are not removed),
+  // the same way it phases through a diving invader.
+  if (!isInvulnerable && !playerHit) {
+    const { boltSize, color } = GAME_CONFIG.ENEMY_FIRE;
+    for (const bolt of bullets) {
+      if (bolt.ownerId === 'player') continue;
+
+      const boltHitbox: Hitbox = {
+        x: bolt.position.x,
+        y: bolt.position.y,
+        z: bolt.position.z,
+        width: boltSize.x,
+        height: boltSize.y,
+        depth: boltSize.z,
+      };
+      const boltPrevZ = lastSeenZ.get(bolt.id) ?? bolt.position.z;
+
+      // Same test as a diving invader: overlapping now, or stepped clean
+      // through the ship this frame (see the note above on why not a full sweep)
+      if (boxesIntersectOrPassed(playerHitbox, playerHitbox.z, boltHitbox, boltPrevZ)) {
+        bulletsToRemove.add(bolt.id);
+        hitPlayer(bolt.position, color);
         break;
       }
     }

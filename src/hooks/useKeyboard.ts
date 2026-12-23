@@ -61,11 +61,16 @@ export function useKeyboard() {
       keysPressed.current.clear();
     };
 
-    // Drop held keys when play stops (pause, game over). A key that was down
-    // at that moment may be released while a menu has focus, or not at all
-    // before resume - either way it must not still read as held.
+    // Drop held keys when a run ends (game over, quit to menu) so nothing
+    // carries into the next one. NOT on pause: the listeners above keep
+    // tracking keyup while paused, so the set stays truthful, and a key the
+    // player is still holding (fire, a direction) should keep working on
+    // resume without being pressed again. Player ignores those held keys for
+    // double-tap purposes on its first frame back.
     const unsubscribePhase = useGameStore.subscribe((state, prevState) => {
-      if (prevState.phase === 'playing' && state.phase !== 'playing') {
+      const wasInRun = prevState.phase === 'playing' || prevState.phase === 'paused';
+      const stillInRun = state.phase === 'playing' || state.phase === 'paused';
+      if (wasInRun && !stillInRun) {
         keysPressed.current.clear();
       }
     });

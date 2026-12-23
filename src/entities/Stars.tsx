@@ -17,6 +17,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config';
 import { wrapStarZ } from './starStream';
+import { planetMask } from '../effects/planetMask';
 import {
   starVertexShader,
   starFragmentShader,
@@ -63,6 +64,8 @@ function StarLayer({ layer }: { layer: StarLayerConfig }) {
       uTwinkleSpeed: { value: twinkleSpeed },
       uBrightness: { value: brightness },
       uColor: { value: new THREE.Color(GAME_CONFIG.COLORS.stars) },
+      // Shared by reference with SpaceBackdrop, which moves it every frame
+      uPlanetMask: planetMask,
     }),
     [twinkleSpeed, brightness]
   );

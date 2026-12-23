@@ -22,6 +22,7 @@ import { resetCollisionState } from '../systems/collisionSystem';
 import { useRunStore } from '../stores/runStore';
 import { resetGameClock } from './gameClock';
 import { resetSectorDirector } from './sectorDirector';
+import { resetEnemyFire } from './enemyFire';
 
 export function resetRun(): void {
   // Entities and effects
@@ -40,5 +41,6 @@ export function resetRun(): void {
   // swept test's last-seen positions
   resetGameClock();
   resetSectorDirector();
+  resetEnemyFire();
   resetCollisionState();
 }

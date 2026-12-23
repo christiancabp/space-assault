@@ -10,7 +10,7 @@ import { advanceGameClock, gameClock, resetGameClock } from '../game/gameClock';
 import { useGameStore } from '../stores/gameStore';
 import { usePlayerStore } from '../stores/playerStore';
 import { useEnemyStore } from '../stores/enemyStore';
-import { useBulletStore } from '../stores/bulletStore';
+import { useBulletStore, createEnemyBolt } from '../stores/bulletStore';
 import { useEffectsStore } from '../stores/effectsStore';
 import { GAME_CONFIG, getShipConfig } from '../config';
 import type { Bullet, Enemy, EnemyPhase } from '../types/game.types';
@@ -438,5 +438,137 @@ describe('checkCollisions', () => {
     expect(useGameStore.getState().lives).toBe(GAME_CONFIG.PLAYER_START_LIVES - 1);
     expect(useGameStore.getState().multiplier).toBe(1);
     expect(useGameStore.getState().streakBreaks).toBe(1);
+  });
+});
+
+describe('checkCollisions: enemy bolts', () => {
+  const BOLT = GAME_CONFIG.ENEMY_FIRE;
+  const lives = () => useGameStore.getState().lives;
+  const bolts = () => useBulletStore.getState().bullets.filter((b) => b.ownerId !== 'player');
+
+  /** A bolt in the ship's lane (or offset from it), at depth z. */
+  function addBolt(z: number, dx = 0, dy = 0): string {
+    const ship = usePlayerStore.getState().position;
+    const bolt = createEnemyBolt({ id: 'enemy-shooter', position: { x: ship.x + dx, y: ship.y + dy, z: z - 1 } });
+    useBulletStore.getState().addBullet(bolt);
+    return bolt.id;
+  }
+
+  beforeEach(() => {
+    useEnemyStore.getState().clearEnemies();
+    useBulletStore.getState().clearBullets();
+    useEffectsStore.getState().clearEffects();
+    usePlayerStore.getState().resetPlayer();
+    resetGameClock();
+    resetCollisionState();
+    useGameStore.getState().startGame();
+    vi.mocked(playSfx).mockClear();
+  });
+
+  it('a bolt keeps its shooter\'s lane and travels toward the ship', () => {
+    const bolt = createEnemyBolt({ id: 'enemy-7', position: { x: 3, y: 4, z: -30 } });
+    expect(bolt.ownerId).toBe('enemy-7');
+    expect(bolt.position).toEqual({ x: 3, y: 4, z: -29 });
+    expect(bolt.velocity).toEqual({ x: 0, y: 0, z: BOLT.boltSpeed });
+    expect(BOLT.boltSpeed).toBeLessThan(GAME_CONFIG.BULLET_SPEED / 2); // slow on purpose
+  });
+
+  it('a bolt reaching the ship costs a life, is removed, and starts invulnerability', () => {
+    addBolt(0);
+    frame();
+    expect(lives()).toBe(GAME_CONFIG.PLAYER_START_LIVES - 1);
+    expect(bolts()).toHaveLength(0);
+    expect(usePlayerStore.getState().isInvulnerable).toBe(true);
+    expect(useEffectsStore.getState().explosions).toHaveLength(1);
+    expect(vi.mocked(playSfx).mock.calls.some(([name]) => name === 'playerHit')).toBe(true);
+  });
+
+  it('a bolt in another lane passes without a hit and stays in flight', () => {
+    const sideways = shipHitbox().width / 2 + BOLT.boltSize.x / 2 + 0.05;
+    addBolt(0, sideways);
+    frame();
+    expect(lives()).toBe(GAME_CONFIG.PLAYER_START_LIVES);
+    expect(bolts()).toHaveLength(1);
+  });
+
+  it('a bolt passing above or below the ship misses', () => {
+    const above = shipHitbox().height / 2 + BOLT.boltSize.y / 2 + 0.05;
+    addBolt(0, 0, above);
+    frame();
+    expect(lives()).toBe(GAME_CONFIG.PLAYER_START_LIVES);
+  });
+
+  it('a bolt still short of the ship does not hit yet', () => {
+    const reach = (shipHitbox().depth + BOLT.boltSize.z) / 2;
+    addBolt(-reach - 0.2);
+    frame();
+    expect(lives()).toBe(GAME_CONFIG.PLAYER_START_LIVES);
+  });
+
+  it('a bolt cannot skip over the ship on a long frame', () => {
+    const reach = (shipHitbox().depth + BOLT.boltSize.z) / 2;
+    const id = addBolt(-reach - 0.1);
+    frame(); // seen just short of the ship
+    expect(lives()).toBe(GAME_CONFIG.PLAYER_START_LIVES);
+    moveBullet(id, reach + 0.1); // next frame it is already past
+    frame();
+    expect(lives()).toBe(GAME_CONFIG.PLAYER_START_LIVES - 1);
+  });
+
+  it('a barrel roll phases through a bolt, which keeps flying', () => {
+    usePlayerStore.getState().setBarrelRolling(true);
+    addBolt(0);
+    frame();
+    expect(lives()).toBe(GAME_CONFIG.PLAYER_START_LIVES);
+    expect(bolts()).toHaveLength(1);
+  });
+
+  it('post-hit invulnerability blocks a second bolt', () => {
+    addBolt(0);
+    frame();
+    addBolt(0);
+    frame(STEP_60);
+    expect(lives()).toBe(GAME_CONFIG.PLAYER_START_LIVES - 1);
+  });
+
+  it('a ramming invader and a bolt in the same frame cost one life, not two', () => {
+    const ship = usePlayerStore.getState().position;
+    useEnemyStore.getState().addEnemy(makeEnemy('enemy-rammer', ship.x, ship.y, ship.z));
+    addBolt(0);
+    frame();
+    expect(lives()).toBe(GAME_CONFIG.PLAYER_START_LIVES - 1);
+  });
+
+  it('a bolt hit breaks the streak', () => {
+    for (let i = 0; i < 5; i++) shootDown('approaching');
+    expect(useGameStore.getState().multiplier).toBe(2);
+    addBolt(0);
+    frame();
+    expect(useGameStore.getState().streak).toBe(0);
+    expect(useGameStore.getState().multiplier).toBe(1);
+  });
+
+  it('bolts do not hurt invaders, and player shots do not hurt the ship', () => {
+    const ship = usePlayerStore.getState().position;
+    // a bolt sitting on an invader far up the lane
+    useEnemyStore.getState().addEnemy(makeEnemy('enemy-far', 5, 3, -30, 'approaching'));
+    useBulletStore.getState().addBullet(createEnemyBolt({ id: 'enemy-far', position: { x: 5, y: 3, z: -31 } }));
+    // a player shot sitting on the ship
+    useBulletStore.getState().addBullet(makeBullet('bullet-own', ship.x, ship.y, ship.z));
+    frame();
+    expect(useEnemyStore.getState().enemies).toHaveLength(1);
+    expect(useGameStore.getState().kills).toBe(0);
+    expect(lives()).toBe(GAME_CONFIG.PLAYER_START_LIVES);
+  });
+
+  it('the bolt that takes the last life ends the run', () => {
+    for (let i = 0; i < GAME_CONFIG.PLAYER_START_LIVES; i++) {
+      resetCollisionState();
+      usePlayerStore.getState().setInvulnerable(false);
+      addBolt(0);
+      frame();
+    }
+    expect(lives()).toBe(0);
+    expect(useGameStore.getState().phase).toBe('gameOver');
   });
 });

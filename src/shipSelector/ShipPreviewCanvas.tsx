@@ -16,6 +16,7 @@ import { Canvas } from '@react-three/fiber';
 import { Environment, OrbitControls } from '@react-three/drei';
 import { ShipModel } from '../ships';
 import type { ShipId } from '../types/ship.types';
+import { GAME_CONFIG } from '../config';
 
 interface ShipPreviewCanvasProps {
   shipId: ShipId;
@@ -30,8 +31,12 @@ export function ShipPreviewCanvas({ shipId, interactive = false }: ShipPreviewCa
       gl={{ antialias: true, alpha: true }}
     >
       {/* Lighting rig trimmed from the gameplay Scene */}
-      <ambientLight intensity={0.4} />
-      <directionalLight position={[5, 15, -20]} intensity={1.5} color="#ffffff" />
+      <ambientLight intensity={GAME_CONFIG.LIGHTING.ambientIntensity + 0.05} />
+      <directionalLight
+        position={[5, 15, -20]}
+        intensity={GAME_CONFIG.LIGHTING.keyIntensity}
+        color="#ffffff"
+      />
       <directionalLight position={[-5, 5, 25]} intensity={0.6} color="#4a9eff" />
       <directionalLight position={[-15, 10, 0]} intensity={0.4} color="#9966ff" />
 
@@ -39,7 +44,10 @@ export function ShipPreviewCanvas({ shipId, interactive = false }: ShipPreviewCa
           Separate Suspense boundaries: browsing to a not-yet-loaded ship
           suspends only the model, so the environment doesn't flicker. */}
       <Suspense fallback={null}>
-        <Environment files={`${import.meta.env.BASE_URL}hdri/night.hdr`} />
+        <Environment
+          files={`${import.meta.env.BASE_URL}hdri/night.hdr`}
+          environmentIntensity={GAME_CONFIG.LIGHTING.environmentIntensity}
+        />
       </Suspense>
       <Suspense fallback={null}>
         <group rotation={[0, Math.PI / 2, 0]}>

@@ -117,6 +117,50 @@ export const GAME_CONFIG = {
   },
 
   // ============================================
+  // ENEMY FIRE
+  // ============================================
+  // Invaders shoot back: one slow bolt at a time, never a burst. A bolt keeps
+  // the x/y of the invader that fired it and only travels in z (same rule as
+  // the invaders themselves), so leaving that lane always dodges it.
+  ENEMY_FIRE: {
+    boltSpeed: 12,                     // Units per second toward the ship (player shots: 40)
+    firstShotDelayMs: 3500,            // Quiet time at the start of a run (game time)
+    intervalMs: 3200,                  // Time between shots in sector 1
+    intervalDecay: 0.9,                // That interval is multiplied by this per sector
+    minIntervalMs: 1300,               // Floor for the interval (reached at sector 10)
+    invaderCooldownMs: 5000,           // One invader never fires twice within this
+    telegraphMs: 500,                  // The shooter glows this long before the bolt leaves
+    // Only invaders still on their slow approach inside this z window may be
+    // picked, so every bolt has more than a second of flight to be seen in.
+    minZ: -40,
+    maxZ: -18,
+    maxActive: 4,                      // Bolts in flight at once
+    // A bolt that missed is removed here, just behind the ship. Left to fly
+    // on, it would pass right in front of the camera (at z = 10) as a huge
+    // orange wedge.
+    despawnZ: 4.5,
+    boltSize: { x: 0.5, y: 0.5, z: 0.9 }, // Hitbox (the orb is drawn a little larger)
+    boltRadius: 0.4,                   // Drawn radius of the orb
+    // A ring drawn on the ship's own plane where the bolt will cross it: from
+    // behind the ship, depth is hard to judge, so this shows the lane to leave
+    markerRadius: 0.75,                // Radius of that ring
+    markerWidth: 0.04,                 // Thickness of its bright core line
+    markerGlow: 0.3,                   // How far the soft glow spreads either side of the line
+    markerBoost: 2.6,                  // Core brightness (above 1 so the bloom pass catches it)
+    // The ring also casts its colour onto the ship as the bolt closes in. A
+    // fixed pool of lights (never mounted/unmounted mid-run: changing the
+    // light count makes three.js recompile every lit material, a visible hitch)
+    markerLights: 2,                   // Lights in the pool = bolts that can light the ship at once
+    markerLightIntensity: 9,           // Brightness when the bolt is about to arrive
+    markerLightDistance: 7,            // Reach of that light in world units
+    markerLightRange: 26,              // A bolt further out than this casts no light yet
+    trailLength: 2.2,                  // Drawn length of the trail behind it
+    color: '#ffb020',                  // Amber: unlike the player's red shots
+    emissive: '#ff7a00',
+    sfxRate: 0.55,                     // The laser sample, pitched down
+  },
+
+  // ============================================
   // BOUNDARIES
   // ============================================
   DESPAWN_Z: 8,                        // Remove entities past player
@@ -232,13 +276,124 @@ export const GAME_CONFIG = {
   },
 
   // ============================================
-  // BLOOM POST-PROCESSING
+  // POST-PROCESSING
   // ============================================
+  // How the ships are lit. Most hulls are metal, and metal shows its shape
+  // through what it reflects (the environment map), not through direct light:
+  // a strong key light only adds one hot white stripe down the hull, which
+  // the bloom pass then blows up. So: moderate reflections, a gentle key.
+  LIGHTING: {
+    environmentIntensity: 0.6,         // Strength of the HDR reflections on the hulls (1 = full)
+    keyIntensity: 0.7,                 // The white "distant star" light
+    ambientIntensity: 0.35,
+  },
+
   BLOOM: {
-    intensity: 2.5,
-    luminanceThreshold: 0.4,           // Only colors brighter than this glow
+    intensity: 1.9,
+    // Only colours brighter than this glow. High enough that a lit hull stays
+    // below it; shots, bolts, flames and explosions are emissive and clear it.
+    luminanceThreshold: 0.62,
     luminanceSmoothing: 0.25,
     mipmapBlur: true,
+  },
+
+  // Darkens the corners so the eye stays on the middle of the field
+  VIGNETTE: {
+    offset: 0.3,                       // How far in from the corners it starts
+    darkness: 0.6,                     // How dark the corners get (0 = off)
+  },
+
+  // A faint colour fringe at the screen edges only (none in the centre, where
+  // the aiming happens). Set offset to 0 to switch it off.
+  CHROMATIC_ABERRATION: {
+    offset: 0.0011,
+    modulationOffset: 0.32,            // Fraction of the screen radius left untouched
+  },
+
+  // ============================================
+  // SECTOR ATMOSPHERES
+  // ============================================
+  // Each sector has its own look, built from the one nebula texture: its hue
+  // is rotated and tinted, and the fog, background and the two coloured lights
+  // follow. Sectors cycle through the list. The first entry is the original
+  // look (and what the menu shows).
+  //
+  // Two rules for any look added here:
+  // - Cool and dim only (teal, blue, violet, green). A red or pink backdrop
+  //   was tried and was hard on the eyes for a whole sector; keep
+  //   nebulaHueDeg between about -60 and 70 and the tint on the dark side.
+  // - Never amber/orange: that colour is reserved for enemy fire
+  //   (ENEMY_FIRE.color), which must stand out against every look.
+  ATMOSPHERE: {
+    fadeRate: 0.7,                     // How fast one look melts into the next (per second)
+    // The nebula slides slowly across the backdrop so space feels travelled
+    // through (texture widths per second; the texture tiles, so it never ends)
+    nebulaDrift: { x: 0.0016, y: 0.0052 },
+    looks: [
+      { name: 'Deep Teal',   nebulaHueDeg: 0,   nebulaTint: '#9a9db8', fog: '#000008', rim: '#4a9eff', accent: '#9966ff' },
+      { name: 'Midnight',    nebulaHueDeg: 30,  nebulaTint: '#8b97bf', fog: '#01030b', rim: '#5a8cff', accent: '#7a6bff' },
+      { name: 'Violet Rift', nebulaHueDeg: 62,  nebulaTint: '#958bbd', fog: '#04010c', rim: '#8f6bff', accent: '#6b9bff' },
+      { name: 'Seafoam',     nebulaHueDeg: -24, nebulaTint: '#8fb3ae', fog: '#000706', rim: '#4ad9c8', accent: '#6b9bff' },
+      { name: 'Verdant',     nebulaHueDeg: -52, nebulaTint: '#8cae93', fog: '#010703', rim: '#4affa0', accent: '#4ad0ff' },
+    ],
+  },
+
+  // ============================================
+  // DISTANT BACKDROP (planets, shooting stars)
+  // ============================================
+  // Scenery far behind the fight. Positions are fractions of the visible
+  // frame (0 = centre, 1 = edge), so it works on any screen shape. Nothing
+  // here is amber, and planets stay out of the middle where invaders arrive.
+  BACKDROP: {
+    depth: 88,                         // Distance of shooting stars from the camera, in world units
+    planets: {
+      // A planet is flown TOWARD, not scrolled past: it appears small near the
+      // point the ship is heading for, then keeps getting bigger while it
+      // slides outward to the edge of view - the way the stars stream, only
+      // far slower. Sizes and offsets are fractions of the visible frame, so
+      // it works on any screen: radius and y in half-heights, x in half-widths.
+      depth: 150,                      // Behind every star and invader (camera far plane is 200)
+      startRadius: { min: 0.11, max: 0.15 },   // How big it looks when it first appears
+      // How far to the side of our heading it appears. This and startRadius
+      // decide how big it is when it leaves: the closer it starts (and the
+      // bigger), the longer it stays in view and the larger it looms. Not
+      // below about 0.25: the lanes are in the middle (there is a test).
+      startOffsetX: { min: 0.27, max: 0.36 },
+      // ...and how far above it. Kept small so it travels mostly sideways and
+      // has the whole width to grow across before it leaves; a planet that
+      // starts high climbs out through the top edge while it is still small.
+      // Never negative: below the heading is the lane.
+      startOffsetY: { min: 0, max: 0.08 },
+      // Steady growth: the same percentage every second, so it is visibly
+      // bigger every few seconds all the way (4x in 140-180 s is twice the
+      // size about every 80 s). Lower passSeconds = grows faster.
+      grownBy: 4,                      // It looks this many times bigger after passSeconds
+      passSeconds: { min: 140, max: 180 },
+      maxNearness: 7,                  // A planet still in view at this growth fades out (narrow screens)
+      fadeInSeconds: 9,                // Emerges from the dark instead of popping in (and leaves the same way)
+      ringTrailSeconds: 8,             // A ring thins out over this long once its planet has left the view
+      gapSeconds: { min: 8, max: 22 }, // Empty sky between two planets
+      firstAfterSeconds: 4,            // Sky before the first one appears
+      ringChance: 0.4,                 // Chance a planet has rings
+      brightness: 0.62,                // Kept below the bloom threshold: scenery, not a target
+      // [day side, band colour] pairs: cool and muted
+      palettes: [
+        ['#5f7fa6', '#3e5c86'],
+        ['#6fa39a', '#3f7a74'],
+        ['#8f86b8', '#5d568f'],
+        ['#9fb0bf', '#6f8496'],
+        ['#4f6f8f', '#7fa0b8'],
+      ],
+    },
+    shootingStars: {
+      everySeconds: { min: 6, max: 16 }, // Quiet time between two of them
+      durationSeconds: { min: 0.55, max: 0.95 },
+      length: { min: 0.16, max: 0.3 }, // Streak length (fraction of the frame's half-height)
+      travel: { min: 0.5, max: 0.9 },  // How far it flies (same unit)
+      width: 0.7,                      // World units (about 4 px; the shader fades its edges)
+      color: '#cfe4ff',
+      brightness: 2.6,                 // Head brightness (above 1: a quick glint in the bloom)
+    },
   },
 
   // ============================================

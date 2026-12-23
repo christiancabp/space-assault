@@ -56,12 +56,22 @@ A run is a series of numbered sectors. Each one has a set number of invaders; sh
 
 The HUD shows the current sector. Never more than 14 invaders are on screen at once: a spawn that doesn't fit waits. The numbers are in `GAME_CONFIG.SECTORS`; the rules are in `src/game/sectorPlan.ts` (what a sector contains) and `src/game/sectorDirector.ts` (when it spawns, clears and moves on).
 
+## Enemy fire
+
+Invaders shoot back, one slow bolt at a time. The invader about to fire glows amber for half a second; then a glowing orb travels straight down its lane, and a thin glowing ring on your own plane shows where it will cross, lighting up your ship as the bolt closes in. Leave the lane, or barrel-roll through it. Shoot the glowing invader in time and the shot never happens. Shots come more often in later sectors. Details and numbers: [docs/GAMEPLAY.md](docs/GAMEPLAY.md#enemy-fire).
+
+## Atmosphere
+
+Every sector has its own look: the nebula, fog and coloured lights fade slowly to a new palette as each sector starts (teal, midnight blue, violet, seafoam, green, then round again). They are all cool and dim on purpose, and amber is reserved for enemy fire, so a bolt stands out against all of them. The nebula drifts slowly, a distant planet grows as the ship flies toward and past it, and now and then a shooting star crosses the sky.
+
 ## Features
 
 - 9 selectable ships (Milano, TIE Fighter, Planet Express, Starship, and more) with animated engine-flame shaders
 - Classic Space Invaders as 3D enemy models (slow approach, then fast dive)
 - Numbered sectors with a difficulty ramp, formations, a breather between sectors and a perfect-clear bonus
-- Neon-arcade visuals: bloom post-processing, shader-based particle explosions, twinkling parallax star field, nebula backdrop
+- Invaders that shoot back: telegraphed, slow, straight-line bolts with a landing ring
+- Streak multiplier and intercept bonus
+- Neon-arcade visuals: bloom, vignette and edge colour-fringe post-processing, shader-based particle explosions, twinkling parallax star field, a drifting nebula backdrop that changes colour each sector, distant planets and shooting stars
 - Trauma-based screen shake, damage flash, invulnerability blink, score floaters, low-lives warning
 - Sound effects and music with independent volume/mute controls (persisted)
 - Cinematic main menu with the selected ship idling live in the scene
@@ -113,9 +123,20 @@ Deliberately conservative: off until you engage, one request in flight, and **ev
 
 - **React 19** + **TypeScript** + **Vite**
 - **React Three Fiber** / **Drei** — React renderer for Three.js
-- **@react-three/postprocessing** — bloom
+- **@react-three/postprocessing** — bloom, vignette, chromatic aberration
+- **Vitest** — unit tests for the game's pure logic
 - **Zustand** — state management (with `persist` for settings)
 - **Web Audio API** — SFX/music buses (no audio library)
+
+## Documentation
+
+| Read this | For |
+|---|---|
+| [docs/GAMEPLAY.md](docs/GAMEPLAY.md) | The rules of the game and every number you can tune |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the code is organised, what happens in one frame, and the reusable pieces |
+| [docs/TESTING.md](docs/TESTING.md) | Unit-test conventions and how to drive the game in the browser |
+| [docs/AI_PILOT.md](docs/AI_PILOT.md) | The AI pilot in depth |
+| [CLAUDE.md](CLAUDE.md) | Working notes for AI-assisted development |
 
 ## Scripts
 
@@ -136,10 +157,10 @@ src/
 ├── ai/               # AI pilot: state snapshot, decision mapping, client, controller
 ├── audio/            # Web Audio sound manager
 ├── config/           # gameConfig (tunables), shipConfigs, enemyConfigs
-├── effects/          # Explosions, score floaters, engine flames (GLSL)
+├── effects/          # Explosions, score floaters, engine flames (GLSL), LandingRing
 ├── entities/         # Player, Enemy, Bullet, Stars, MenuShip
-├── game/             # Canvas, Scene, GameLoop, CameraRig, PlayAreaManager, PostFX, game clock,
-│                     # sectors (sectorPlan, sectorDirector, sectorRuntime), resetRun
+├── game/             # Canvas, Scene, Atmosphere, GameLoop, CameraRig, PlayAreaManager, PostFX, game clock,
+│                     # sectors (sectorPlan, sectorDirector, sectorRuntime), enemy fire, resetRun
 ├── hooks/            # Keyboard input
 ├── input/            # Touch input + fullscreen helper
 ├── invaders/         # Enemy model renderer
@@ -153,11 +174,13 @@ src/
 api/
 └── pilot.ts          # Vercel serverless function — TypeSafe proxy (keeps the key server-side);
                       # self-contained, also reused by the Vite dev middleware
+
+docs/                 # Architecture, gameplay + tuning, testing, AI pilot
 ```
 
 ## Tuning
 
-All gameplay values live in `src/config/gameConfig.ts` — player/bullet/enemy speeds, spawn rates, sectors (`SECTORS`: invaders per sector, speed and spawn-rate ramp, formation chance, invader mix, clean bonus, breather), scoring (`SCORING`: kills per multiplier tier, cap, intercept bonus), explosion particles, screen-shake feel, audio defaults, bloom intensity, and UI feedback timings. Per-model transforms and hitboxes are in `shipConfigs.ts` (ships) and `enemyConfigs.ts` (invaders).
+All gameplay values live in `src/config/gameConfig.ts` — player/bullet/enemy speeds, spawn rates, sectors (`SECTORS`: invaders per sector, speed and spawn-rate ramp, formation chance, invader mix, clean bonus, breather), scoring (`SCORING`: kills per multiplier tier, cap, intercept bonus), enemy fire (`ENEMY_FIRE`: bolt speed, cadence, telegraph), the per-sector looks (`ATMOSPHERE`), explosion particles, screen-shake feel, audio defaults, post-processing (`BLOOM`, `VIGNETTE`, `CHROMATIC_ABERRATION`), and UI feedback timings. [docs/GAMEPLAY.md](docs/GAMEPLAY.md) lists every setting with what it changes. Per-model transforms and hitboxes are in `shipConfigs.ts` (ships) and `enemyConfigs.ts` (invaders).
 
 ## Credits
 
