@@ -14,7 +14,6 @@ import { useEffect, useState } from 'react';
 import { useAiPilotStore } from '../stores/aiPilotStore';
 import { useGameStore } from '../stores/gameStore';
 import { isTouchDevice } from '../input/touchInput';
-import { GAME_CONFIG } from '../config';
 
 interface LiveStats {
   kills: number;
@@ -43,8 +42,8 @@ export function AiStats() {
         return;
       }
 
-      const kills = Math.round(game.score / GAME_CONFIG.POINTS_PER_ENEMY);
-      const escapes = Math.round(game.enemyScore / 10);
+      // The run's real counters (not derived from the two scores)
+      const { kills, escapes } = game;
       const liveMs =
         ai.engagedMs +
         (ai.engageStartedAt !== null ? Date.now() - ai.engageStartedAt : 0);

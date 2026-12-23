@@ -12,7 +12,12 @@
  */
 
 import { create } from 'zustand';
-import type { Explosion, ScoreFloater, Vector3 } from '../types/game.types';
+import type {
+  Explosion,
+  ScoreFloater,
+  ScoreFloaterVariant,
+  Vector3,
+} from '../types/game.types';
 
 interface EffectsState {
   explosions: Explosion[];
@@ -22,7 +27,7 @@ interface EffectsState {
   // Actions
   spawnExplosion: (position: Vector3, color: string) => void;
   removeExplosion: (id: string) => void;
-  spawnFloater: (position: Vector3, text: string) => void;
+  spawnFloater: (position: Vector3, text: string, variant?: ScoreFloaterVariant) => void;
   removeFloater: (id: string) => void;
   addTrauma: (amount: number) => void;
   decayTrauma: (amount: number) => void;
@@ -57,12 +62,14 @@ export const useEffectsStore = create<EffectsState>((set) => ({
     }));
   },
 
-  // Spawn a "+100" style floater at a kill position
-  spawnFloater: (position, text) => {
+  // Spawn a "+100" style floater at a kill position. The variant is carried
+  // as data so the renderer never has to parse the text to style it.
+  spawnFloater: (position, text, variant) => {
     const floater: ScoreFloater = {
       id: `floater-${floaterCounter++}`,
       position: { ...position },
       text,
+      variant,
     };
     set((state) => ({
       floaters: [...state.floaters, floater],

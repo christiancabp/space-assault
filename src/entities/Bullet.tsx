@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import type { Bullet as BulletType } from '../types/game.types';
 import { useBulletStore } from '../stores/bulletStore';
 import { useGameStore } from '../stores/gameStore';
+import { gameClock } from '../game/gameClock';
 import { GAME_CONFIG } from '../config';
 
 interface BulletProps {
@@ -41,14 +42,16 @@ export function Bullet({ bullet }: BulletProps) {
 
   // Get position update action
   const updateBulletPosition = useBulletStore((state) => state.updateBulletPosition);
-  const phase = useGameStore((state) => state.phase);
 
   // Update position every frame
-  useFrame((_, delta) => {
+  useFrame(() => {
     if (!meshRef.current) return;
 
-    // Don't update when paused
-    if (phase !== 'playing') return;
+    // Don't update when paused (stays mounted, frozen in place)
+    if (useGameStore.getState().phase !== 'playing') return;
+
+    // Game time, not the raw frame delta: clamped, and zero while paused
+    const delta = gameClock.delta;
 
     // Apply velocity
     meshRef.current.position.x += bullet.velocity.x * delta;

@@ -1,5 +1,6 @@
 /**
  * ScoreFloaterManager - Renders "+100" floaters at kill positions
+ * (the points actually awarded; an intercept adds its variant as a CSS class)
  *
  * PATTERN: Entity-Manager (like ExplosionManager)
  * - Subscribes to floaters in effectsStore
@@ -15,6 +16,7 @@ import * as THREE from 'three';
 import type { ScoreFloater as ScoreFloaterData } from '../types/game.types';
 import { useEffectsStore } from '../stores/effectsStore';
 import { GAME_CONFIG } from '../config';
+import { floaterClassName } from './floaterClass';
 
 const { floaterLifetimeMs, floaterRise } = GAME_CONFIG.UI;
 
@@ -42,7 +44,7 @@ function ScoreFloater({ floater }: { floater: ScoreFloaterData }) {
       position={[floater.position.x, floater.position.y, floater.position.z]}
     >
       <Html center zIndexRange={[10, 0]}>
-        <span className="score-floater">{floater.text}</span>
+        <span className={floaterClassName(floater.variant)}>{floater.text}</span>
       </Html>
     </group>
   );

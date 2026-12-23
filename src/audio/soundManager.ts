@@ -22,6 +22,7 @@
 import { useGameStore } from '../stores/gameStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { GAME_CONFIG } from '../config';
+import { sfxPlaybackRate } from './playbackRate';
 
 export type SfxName = 'laser' | 'explosion' | 'playerHit' | 'gameOver';
 
@@ -103,8 +104,12 @@ export function initAudio(): void {
   });
 }
 
-/** Play a one-shot sound effect with slight random pitch variance */
-export function playSfx(name: SfxName): void {
+/**
+ * Play a one-shot sound effect with slight random pitch variance.
+ * `rate` scales the playback rate on top of that variance (1 = as recorded),
+ * e.g. kill explosions climb in pitch with the streak multiplier.
+ */
+export function playSfx(name: SfxName, rate = 1): void {
   if (!ctx || !sfxGain) return;
   const buffer = buffers.get(SFX_FILES[name]);
   if (!buffer) return;
@@ -112,8 +117,7 @@ export function playSfx(name: SfxName): void {
   try {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.playbackRate.value =
-      1 + (Math.random() * 2 - 1) * AUDIO.pitchVariance;
+    source.playbackRate.value = sfxPlaybackRate(Math.random(), rate);
     source.connect(sfxGain);
     source.start();
   } catch (error) {

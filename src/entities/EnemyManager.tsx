@@ -2,58 +2,33 @@
  * EnemyManager - Spawns and renders enemies
  *
  * Handles:
- * - Timed spawning of new enemies
+ * - Running the sector director each frame (it decides what spawns and when)
  * - Rendering all active enemies
  *
  * PATTERN: Manager with spawning logic
- * - useFrame for spawn timing
+ * - useFrame drives the sectors (game clock, via sectorRuntime)
  * - Subscribes to enemy array for rendering
  */
 
-import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { useEnemyStore, createEnemy } from '../stores/enemyStore';
+import { useEnemyStore } from '../stores/enemyStore';
 import { useGameStore } from '../stores/gameStore';
 import { Enemy } from './Enemy';
-import { traceEnemy } from '../ai/trace';
-import { GAME_CONFIG } from '../config';
+import { tickSectors } from '../game/sectorRuntime';
 
 export function EnemyManager() {
-  // Track time since last spawn
-  const lastSpawnTime = useRef(0);
-
-  // Enemy counter for unique IDs
-  const enemyCounter = useRef(0);
-
-  // Store actions and state
+  // Store state
   const enemies = useEnemyStore((state) => state.enemies);
-  const addEnemy = useEnemyStore((state) => state.addEnemy);
-  const phase = useGameStore((state) => state.phase);
 
-  // Spawn logic runs every frame
-  useFrame((state) => {
-    // Only spawn during active gameplay
-    if (phase !== 'playing') return;
+  // Sector logic runs every frame
+  useFrame(() => {
+    // Only during active gameplay (stays mounted while paused)
+    if (useGameStore.getState().phase !== 'playing') return;
 
-    const now = state.clock.elapsedTime * 1000; // Convert to ms
-
-    // Check if it's time to spawn a new enemy
-    if (now - lastSpawnTime.current > GAME_CONFIG.ENEMY_SPAWN_INTERVAL) {
-      // Create unique ID
-      const id = `enemy-${enemyCounter.current++}`;
-
-      // Create and add new enemy
-      const newEnemy = createEnemy(id);
-      addEnemy(newEnemy);
-      traceEnemy('spawn', {
-        id,
-        x: Math.round(newEnemy.position.x * 100) / 100,
-        y: Math.round(newEnemy.position.y * 100) / 100,
-        type: newEnemy.invaderType,
-      });
-
-      lastSpawnTime.current = now;
-    }
+    // The schedule, the sector number and the invader ids live in
+    // sectorDirector (module-level, on the game clock), so a pause neither
+    // restarts them nor bursts a spawn. This is the only spawner.
+    tickSectors();
   });
 
   return (

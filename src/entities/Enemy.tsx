@@ -18,6 +18,7 @@ import { useEnemyStore } from '../stores/enemyStore';
 import { useGameStore } from '../stores/gameStore';
 import { InvaderModel } from '../invaders/InvaderModel';
 import { traceEnemy } from '../ai/trace';
+import { gameClock } from '../game/gameClock';
 import { GAME_CONFIG } from '../config';
 
 interface EnemyProps {
@@ -48,27 +49,25 @@ export function Enemy({ enemy }: EnemyProps) {
 
   // Get position update action
   const updateEnemyPosition = useEnemyStore((state) => state.updateEnemyPosition);
-  const phase = useGameStore((state) => state.phase);
 
   // Update position every frame
-  useFrame((_, delta) => {
+  useFrame(() => {
     if (!meshRef.current) return;
 
-    // Don't update when paused
-    if (phase !== 'playing') return;
+    // Don't update when paused (stays mounted, frozen in place)
+    if (useGameStore.getState().phase !== 'playing') return;
 
-    const {
-      ENEMY_APPROACH_SPEED,
-      ENEMY_ATTACK_SPEED,
-      ENEMY_ATTACK_TRIGGER_Z,
-      DESPAWN_Z,
-    } = GAME_CONFIG;
+    // Game time, not the raw frame delta: clamped, and zero while paused
+    const delta = gameClock.delta;
 
-    // Determine speed based on phase
+    const { ENEMY_ATTACK_TRIGGER_Z, DESPAWN_Z } = GAME_CONFIG;
+
+    // Determine speed based on phase. The invader carries its own speeds,
+    // given at spawn by the sector it belongs to (later sectors are faster).
     const speed =
       phaseRef.current === 'approaching'
-        ? ENEMY_APPROACH_SPEED
-        : ENEMY_ATTACK_SPEED;
+        ? enemy.approachSpeed
+        : enemy.attackSpeed;
 
     // Move toward player (positive Z direction)
     meshRef.current.position.z += speed * delta;

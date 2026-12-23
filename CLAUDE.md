@@ -9,6 +9,7 @@ Space Assault is a 3D space shooter game built with React Three Fiber. It's a Ga
 - Third-person behind-the-ship perspective
 - Streaming star field for motion illusion
 - Enemies that approach slowly then dive fast
+- Numbered sectors (waves): each a little denser and faster than the last, with small formations from sector 3, a SECTOR CLEAR moment, a breather and a no-escapes bonus
 - Simple collision detection
 
 ## Development Commands
@@ -17,15 +18,26 @@ Space Assault is a 3D space shooter game built with React Three Fiber. It's a Ga
 npm run dev      # Start dev server with HMR + local /api/pilot middleware (localhost:5173)
 npm run build    # Type-check with tsc then bundle with Vite
 npm run lint     # Run ESLint on all files
+npm test         # Run the unit tests once (Vitest, node environment, src/**/*.test.ts)
 npm run preview  # Preview production build locally
 ```
 
 ## Tech Stack
 
-- React 19 + TypeScript + Vite
+- React 19 + TypeScript 6 + Vite 8 (Rolldown)
 - @react-three/fiber - React renderer for Three.js
 - @react-three/drei - R3F utilities
 - Zustand - State management
+- Vitest - unit tests for the pure logic (own minimal `vitest.config.ts`, so tests never load `vite.config.ts` and its dev middleware)
+
+### Dependency ceilings (checked 2026-12-22 — re-check before bumping past them)
+
+- **three is capped below 0.188** by `postprocessing` 6.x's peer range (`< 0.188.0`). Move three and `@types/three` together, and only once a `postprocessing` release accepts the new minor. r188 also makes `AmbientLight` add specular to PBR materials — expect to retune the ambient intensities in `Scene.tsx` / `ShipPreviewCanvas.tsx`.
+- **TypeScript is capped at 6.0.x** by `typescript-eslint` 8 (peer `<6.1.0`). TypeScript 7 is the native compiler and has no JS compiler API for the linter yet.
+- **React must stay below 19.4** while on `@react-three/fiber` 9.8 (peer `<19.4`).
+- **`@types/node` stays on the 24 line** — don't type against Node APIs newer than what runs the function (`engines.node`).
+- **No `@vercel/node` package:** `api/pilot.ts` declares the two request/response shapes it needs locally and carries a `/// <reference types="node" />` because Vercel compiles it against the root `tsconfig.json` (no `types`), and TypeScript 6 loads no `@types` packages by default.
+- **Chunk splitting** lives in `vite.config.ts` as `build.rolldownOptions.output.codeSplitting.groups` (path regexes; Rolldown rejects the old object-form `manualChunks`). The same block marks `n8ao` side-effect-free so the unused ambient-occlusion code (~20 KB gzip) is tree-shaken out.
 
 ## Architecture
 
@@ -36,26 +48,39 @@ src/
 ├── App.tsx                 # Game + UI overlay orchestration
 ├── ai/                     # AI pilot (TypeSafe/Jev): aiInput, pilotState, pilotMapping,
 │                           # pilotClient, AiPilotController (self-clocked decision loop)
-├── audio/                  # soundManager.ts - Web Audio SFX/music (gain buses, phase-driven)
+├── audio/                  # soundManager.ts - Web Audio SFX/music (gain buses, phase-driven);
+│                           # playbackRate.ts - pure SFX pitch arithmetic (variance x streak rate)
 ├── config/
-│   ├── gameConfig.ts       # Tunable values (speeds, bounds, EXPLOSIONS, SCREEN_SHAKE, AUDIO, BLOOM, UI)
+│   ├── gameConfig.ts       # Tunable values (speeds, bounds, SECTORS, SCORING, EXPLOSIONS, SCREEN_SHAKE, AUDIO, BLOOM, UI)
 │   ├── shipConfigs.ts      # Ship transforms, hitboxes, engine mounts
 │   └── enemyConfigs.ts     # Invader transforms, hitboxes, explosion tints
-├── effects/                # ExplosionManager, ScoreFloaterManager, EnginePropulsion + GLSL shaders
-├── entities/               # Player, Enemy, Bullet, Stars, MenuShip components
-├── game/                   # Canvas (Game), Scene, GameLoop, CameraRig (menu drift + shake),
-│                           # PlayAreaManager (frustum-derived bounds), PostFX (bloom)
-├── hooks/                  # useKeyboard
-├── input/                  # touchInput.ts - shared mutable touch state + fullscreen helper
+├── effects/                # ExplosionManager, ScoreFloaterManager, EnginePropulsion + GLSL shaders;
+│                           # floaterClass.ts - pure floater variant -> CSS class
+├── entities/               # Player, Enemy, Bullet, Stars, MenuShip components;
+│                           # starStream.ts - pure star wrap (keeps spacing over a long frame)
+├── game/                   # Canvas (Game), Scene, GameLoop (steps the game clock, runs systems),
+│                           # CameraRig (menu drift + shake), PlayAreaManager (frustum-derived bounds),
+│                           # PostFX (bloom), gameClock (pausable gameplay time),
+│                           # sectorPlan (pure: difficulty ramp, invader mix, formations, spawn plan),
+│                           # sectorDirector (the spawner: sector flow, cap, breather, invader ids),
+│                           # sectorRuntime (applies the director's answer to the stores),
+│                           # resetRun (the one per-run reset)
+├── hooks/                  # useKeyboard (phase-aware: swallows Space/arrows only during play)
+├── input/                  # touchInput.ts - shared mutable touch state + fullscreen helper;
+│                           # doubleTap.ts - pure double-tap window for the barrel roll
 ├── invaders/               # InvaderModel (config-driven, drei <Clone>)
 ├── ships/                  # ShipModel (config-driven, drei <Clone>, boot-preloads selected ship)
 ├── shipSelector/           # Ship carousel + preview canvas
-├── stores/                 # Zustand: game, player, enemy, bullet, effects (explosions/floaters/
-│                           # trauma), settings (persisted audio prefs), playArea (live bounds),
+├── stores/                 # Zustand: game (phase, score, lives, kills/escapes, streak/bestStreak/
+│                           # multiplier/streakBreaks), player, enemy, bullet, effects (explosions/
+│                           # floaters/trauma), settings (persisted audio prefs), playArea (live
+│                           # bounds), run (current sector + banner, for the UI only),
 │                           # aiPilot (autopilot enabled/status/last decision)
-├── systems/                # collisionSystem (also triggers explosion/shake/SFX feedback)
+├── systems/                # collisionSystem (also triggers explosion/shake/SFX feedback),
+│                           # collisionMath (pure AABB + swept-z tests),
+│                           # scoring (pure streak multiplier + intercept bonus rules)
 ├── types/                  # game.types.ts, ship.types.ts
-└── ui/                     # HUD, menus, LoadingScreen, DamageFlash, TouchControls,
+└── ui/                     # HUD, menus, LoadingScreen, DamageFlash, SectorBanner, TouchControls,
                             # AudioSettings, CreditsScreen, CanvasErrorBoundary
 
 public/
@@ -67,8 +92,8 @@ public/
 └── manifest.webmanifest    # PWA manifest (standalone, portrait)
 
 api/
-├── _pilotCore.ts           # Shared TypeSafe questions + decision (used by the fn AND Vite dev middleware)
-└── pilot.ts                # Vercel serverless fn — TypeSafe proxy (keeps TYPESAFE_API_KEY server-side)
+└── pilot.ts                # Vercel serverless fn — TypeSafe proxy (keeps TYPESAFE_API_KEY server-side);
+                            # self-contained, exports decidePilot for the Vite dev middleware
 ```
 
 ### 3D Models
@@ -86,7 +111,7 @@ All models are CC-BY-4.0 (see `public/models/ATTRIBUTION.md` and the in-game CRE
 
 ### Key Patterns
 
-1. **useFrame for game loop** - All entity updates use `useFrame` with delta time for frame-rate independent movement
+1. **useFrame for game loop** - All entity updates use `useFrame` and move by the game clock's delta (pattern 9), not the raw frame delta, for frame-rate independent movement
 2. **Zustand outside React** - Collision system uses `getState()` to access stores without subscriptions
 3. **useRef for meshes** - Direct mesh manipulation in useFrame avoids re-renders
 4. **Entity-Manager pattern** - Manager subscribes to array, Entity handles its own behavior (also used for explosions and score floaters)
@@ -94,13 +119,23 @@ All models are CC-BY-4.0 (see `public/models/ATTRIBUTION.md` and the in-game CRE
 6. **Direct store calls, no event bus** - collisionSystem triggers feedback (spawnExplosion, addTrauma, playSfx) the same way it removes entities
 7. **Module-level mutable input** - keyboard Set and touchInput object are read in useFrame without re-renders; Player merges both (stick deflection >0.6 = digital press, so double-tap logic covers double-flick). The AI pilot adds a third source, `aiInput` (src/ai/aiInput.ts); when engaged Player reads it instead of keyboard/touch
 8. **Trauma screen shake** - hits add trauma (0..1), CameraRig renders trauma² as detuned-sine offsets and decays it
+9. **Game clock for gameplay time** - `src/game/gameClock.ts` is module-level mutable state (`elapsed`, `delta`, `timeScale`; same idea as `touchInput`). `GameLoop` advances it once per frame, only while `phase === 'playing'`, with the raw delta clamped to `GAME_CONFIG.MAX_FRAME_DELTA` (0.1 s). Anything that affects gameplay reads it - movement, fire rate, double-tap window, barrel roll, the sector schedule, breather and banner timing (`sectorDirector.ts`), post-hit invulnerability (`PLAYER_INVULN_MS`) - never `state.clock`, `Date.now()`, `setTimeout` or the raw `useFrame` delta. Purely visual animation (stars, flames, camera, explosions, floaters) stays on the R3F clock and keeps moving behind the pause screen. Times on the game clock start at 0 each run, so "never happened" is `-Infinity`, not `0`. Ordering is explicit: `GameLoop` registers `useFrame` at priority **-1** so it runs before every default-priority entity; keep it negative - a positive priority switches off R3F's automatic rendering.
+10. **Entities live for the run, not the phase** - `GameLoop`, `Player`, `EnemyManager` and `BulletManager` stay mounted through `paused` and idle themselves unless `phase === 'playing'`, reading the phase with `useGameStore.getState()` inside `useFrame` (a render closure can be a frame stale). Per-run state that must outlive a component instance goes in a store or a module, not a ref.
+11. **One reset: `resetRun()`** - `src/game/resetRun.ts` clears enemies, bullets, effects, the player, the game clock, the sector director (back to before sector 1, ids from `enemy-0`), the run store (sector 1, no banner) and the collision system's carried state. Start, play-again and quit-to-menu all call it, then `startGame()` / `resetGame()` (which zero score, lives, `kills`, `escapes`, `streak`, `bestStreak`, `streakBreaks` and put `multiplier` back to 1). New per-run state gets its reset added there, never in a screen component.
+12. **Swept collisions** - `collisionSystem` remembers each bullet's and invader's last z and tests the whole frame's path (`src/systems/collisionMath.ts`, pure and unit-tested), so a 55-61 units/s closing speed (bullet 40 + dive 15, up to 21 in late sectors) can't step over a 1.2-deep invader on a slow frame. Bullet–invader gets the full sweep (`sweptBoxesIntersect`: neither moves sideways). Invader–ship gets the end-of-frame test plus a pass-through check only (`boxesIntersectOrPassed`): the ship slides sideways and its roll/invulnerability can end between frames, so last frame's z overlap must not be paired with this frame's x/y.
+
+13. **Scoring: one kill action, pure rules** - `src/systems/scoring.ts` (pure, unit-tested; numbers in `GAME_CONFIG.SCORING`) holds the rules: `multiplierForStreak` = 1 + floor(streak / `killsPerTier`) capped at `maxMultiplier`, with the streak already counting the kill being scored; `scoreKill` adds the `interceptMultiplier` for an invader whose `phase` is `'attacking'`; `killPitchRate` is the explosion's playback-rate factor. The single bullet-kill site in `collisionSystem` calls `useGameStore.registerKill(intercept)`, which updates `score`, `kills`, `streak`, `bestStreak` and `multiplier` in one `set()` and returns `{ points, streak, multiplier, tierUp }` for the feedback (floater text + optional `variant` CSS class, `playSfx('explosion', rate)`). `enemyEscaped` and `loseLife` reset `streak`/`multiplier`, never `bestStreak`. There is deliberately no combo timer. `multiplier` is the one the latest kill earned (1 with no streak), which is what the HUD badge shows (`StreakBadge` in `HUD.tsx`, from `badgeMinMultiplier`). `hasStreakBadge(multiplier)` in `scoring.ts` is the one test for "a streak worth showing"; when `enemyEscaped` / `loseLife` break such a streak the store increments `streakBreaks`, and the HUD shows STREAK LOST while that count is ahead of the one it has dismissed - counted in the store because a streak can reach x2 and break inside one frame, between two renders. `kills` is a counter - never derive it from `score`; `addScore` is for bonus awards that are not kills (the sector clean bonus).
+14. **Sectors: plan up front, release on the game clock** - the only spawner is the sector director. `src/game/sectorPlan.ts` (pure, unit-tested; numbers in `GAME_CONFIG.SECTORS`) holds the rules: `getSectorParams(n)` (invader count, spawn interval, approach / dive speed, formation chance - sector 1 is the base `ENEMY_*` values), `pickInvaderType(n, rng)` (weights in `SECTORS.mix`; regular invaders only, never the boss), `FORMATIONS` (row, column, wedge, flanks as slot lists of `xFrac` / `yFrac` / `delayMs`) and `planSector()`, which builds the sector's whole spawn list with an injected `rng`. Positions are fractions of the live spawn corridor, converted by `createEnemy(id, spawn)` at spawn time. `fitFormation` enforces the gap guarantee: a group of 2+ must leave a free stretch of the corridor at least ship hitbox width + 2 x `gapMargin` wide, and is thinned (down to a single invader) until it does - a lone invader is always allowed. `src/game/sectorDirector.ts` holds the per-run state at module level (sector, plan, next index, schedule offset, breather end, escapes at sector start, id counter) and one decision function, `stepSectorDirector(nowMs, alive, escapes, corridor, rng)`, which returns what to do this frame (`spawns`, `sectorStarted`, `sectorCleared` with its bonus, `bannerExpired`) or the shared `IDLE_STEP`; it touches no store. `src/game/sectorRuntime.ts` (`tickSectors()`, called from `EnemyManager`'s `useFrame` while playing) feeds it the stores and applies the answer. Rules it implements: a group goes in only when all of it fits under `maxConcurrent` (otherwise it waits and the rest of the schedule shifts by the wait); a sector is cleared when everything is released and nothing is alive; no escape during the sector pays `cleanBonusPerSector` x n through `addScore` (flat, hits don't matter); then `breatherMs` with no spawns and the next sector opens with an immediate spawn. If the corridor narrows mid-sector the unreleased entries are re-planned. Each invader carries its own `approachSpeed` / `attackSpeed` (set at spawn; `Enemy.tsx` reads them, not the config). **Invaders still never move in x or y and never shoot** - formations are only where and when they spawn; the AI pilot depends on that. The UI reads `src/stores/runStore.ts` (`sector`, `banner`), written on transitions only, never per frame.
+15. **Pure helpers beside browser-only code** - arithmetic that lives inside a component or the audio layer is pulled into a small pure module so it can be unit-tested in node: `src/audio/playbackRate.ts` (`sfxPlaybackRate(random, rate)`: the +/- `AUDIO.pitchVariance` band times the caller's rate, used by `playSfx`), `src/effects/floaterClass.ts` (`floaterClassName(variant)`: floater variant -> CSS class for `ScoreFloaterManager`), `src/entities/starStream.ts` (`wrapStarZ(z, resetZ, despawnZ)`: a star that passes the camera wraps by the field's depth and keeps its overshoot - snapping every passed star to `resetZ` put them all on one plane after a long frame, the "wall of stars" bug), plus `src/input/doubleTap.ts` and `src/systems/collisionMath.ts`. Do the same for new logic rather than testing through a component.
 
 ### Lint Gotchas (React Compiler rules)
 
 - `react-hooks/purity`: `Math.random()` in `useMemo` is flagged - wrap one-time random buffer generation in targeted `eslint-disable` blocks (see Stars.tsx, Explosion.tsx)
-- `react-hooks/set-state-in-effect`: no synchronous setState in effect bodies - use adjust-state-during-render (DamageFlash.tsx) or setState inside timeout callbacks (LoadingScreen.tsx)
+- `react-hooks/set-state-in-effect`: no synchronous setState in effect bodies - use adjust-state-during-render (DamageFlash.tsx, SectorBanner.tsx) or setState inside timeout callbacks (LoadingScreen.tsx)
 
 ### Verification Workflow
+
+Pure logic is unit-tested with Vitest (`npm test`): tests sit next to the code as `*.test.ts`, import `describe`/`it`/`expect` from `'vitest'` (no globals), run in node, and are type-checked by `npm run build`. Tests that pull in `collisionSystem` mock `../audio/soundManager` and `../ai/trace` (browser-only side effects). Anything that needs a canvas is still checked in the browser.
 
 In-browser checks use Chrome DevTools MCP: dispatch synthetic `KeyboardEvent`s/`PointerEvent`s to drive gameplay (keyboard listeners mount with Player, so dispatch AFTER the phase change renders). Mobile: `emulate` viewport `390x844x3,mobile,touch`. The automation browser caps rAF at 30fps - don't trust FPS measurements from it. `requestFullscreen` needs a trusted CDP click, not a synthetic JS click.
 
@@ -114,6 +149,10 @@ In-browser checks use Chrome DevTools MCP: dispatch synthetic `KeyboardEvent`s/`
 ### Game Flow
 
 `menu` ↔ `shipSelect`; `menu` → `playing` ↔ `paused` → `gameOver` → back to `menu` or `playing`
+
+The ship, invaders and bullets are mounted for `playing` and `paused` (frozen in place while paused, behind the pause overlay) and unmounted otherwise.
+
+Inside `playing` a run is a series of sectors (pattern 14): SECTOR n banner (`introMs`) and an immediate first spawn → the sector's invaders → SECTOR n CLEAR (+ PERFECT bonus if nothing escaped) → `breatherMs` breather → sector n+1. All of it is on the game clock, so a pause freezes a breather or a half-released formation exactly where it was. Losing the last life ends the run as before; the game-over screen shows the sector reached (`runStore.sector`). `SectorBanner` (`src/ui/SectorBanner.tsx`, `role="status"`, no pointer events) stays mounted through `paused` like the HUD, hidden by its `paused` class with the entrance animation held, so resuming does not replay it; the HUD shows the current sector on the ENEMY row (on `/ai-pilot` below 760px wide it moves under LIVES, because the centred AI toggle reaches that row, and reads "SEC n" under 380px).
 
 A LoadingScreen overlay (drei `useProgress`) covers everything until assets settle. The camera belongs to CameraRig in all phases: cinematic drift on the menu, eased transition into the gameplay pose on start, trauma shake during play.
 
@@ -132,8 +171,8 @@ A toggleable autopilot that plays the game in real time using TypeSafe's Jev mod
 - **Firing (ABS):** always-be-shooting — the ship holds the trigger the whole time it's engaged (decided in code, not the model). Threat model: enemies never shoot; the only danger is a diving invader colliding.
 - **Server function:** `api/pilot.ts` is **self-contained** (questions + native `fetch` to `https://api.typesafe.ai/v1/systemone` + handler; no SDK, no relative imports) and also exports `decidePilot`, which the Vite dev middleware (`vite.config.ts`) reuses so **`npm run dev` serves `/api/pilot` with no `vercel dev`**. `TYPESAFE_API_KEY` is read server-side only: `.env.local` (gitignored) locally, Vercel project env in prod.
   - **Gotcha (cost a long debug):** repo is `"type": "module"`, so Vercel runs the function as **native ESM** — extensionless relative imports fail with `ERR_MODULE_NOT_FOUND` and `_`-prefixed helpers aren't shipped. Keep the function self-contained (no relative imports). `package.json` pins `engines.node` to `22.x`.
-- **KPIs / stats:** every invader that leaks past the ship awards the enemy +10 (`gameStore.enemyScore`, hooked at `Enemy.tsx`'s despawn), shown in the HUD as "ENEMY". Per-game pilot stats live in `aiPilotStore` (`requests`/`decisions`/`engagedMs`, plus `engageStartedAt` for live engaged-time; reset each game by the controller). They surface **live** — an "AI PILOT · LIVE" panel under the score (`src/ui/AiStats.tsx`; desktop always, mobile behind a 📊 icon via `isTouchDevice`) and again on the **Game Over "AI PILOT — SESSION STATS"** panel: kills vs escapes, kill rate, decisions/sec, requests/sec, total decisions, time engaged. The top-center readout is a **scrolling decision log** (`aiPilotStore.decisionLog`, newest-first, capped): 2 rows, hover expands to 5, scroll for the whole session, clears on reset. `src/ai/trace.ts` logs spawn/kill/escape to the console in dev (`AI_PILOT.trace`).
-- **Request budget:** conservative by default — off until engaged, one request in flight, **event-driven cadence** (`pollIntervalMs` checks; decide on target-change/dive + `activeRefreshMs`/`idleRefreshMs` adaptive refresh) under a `minTickIntervalMs` ~2/sec ceiling → ~0.8/sec typical, a `maxEngageMs` ~60s per-engagement cap, `maxRequestsPerEngage` runaway backstop, auto-disable after `maxConsecutiveFailures`. All in `GAME_CONFIG.AI_PILOT`. The pure `buildPilotState`/`decisionToInput`/`buildGrid` are isolated for unit testing (no test runner configured yet).
+- **KPIs / stats:** every invader that leaks past the ship awards the enemy +10 (`gameStore.enemyScore`, hooked at `Enemy.tsx`'s despawn), shown in the HUD as "ENEMY". Kills and escapes are real counters (`gameStore.kills` / `gameStore.escapes`, reset with the score), not derived from the two scores (a kill pays 100-1600 depending on streak and intercept, so score says nothing about kill count). Per-game pilot stats live in `aiPilotStore` (`requests`/`decisions`/`engagedMs`, plus `engageStartedAt` for live engaged-time; reset each game by the controller). They surface **live** — an "AI PILOT · LIVE" panel under the score (`src/ui/AiStats.tsx`; desktop always, mobile behind a 📊 icon via `isTouchDevice`) and again on the **Game Over "AI PILOT — SESSION STATS"** panel: kills vs escapes, kill rate, decisions/sec, requests/sec, total decisions, time engaged. The top-center readout is a **scrolling decision log** (`aiPilotStore.decisionLog`, newest-first, capped): 2 rows, hover expands to 5, scroll for the whole session, clears on reset. `src/ai/trace.ts` logs spawn/kill/escape to the console in dev (`AI_PILOT.trace`; spawns include the sector).
+- **Request budget:** conservative by default — off until engaged, one request in flight, **event-driven cadence** (`pollIntervalMs` checks; decide on target-change/dive + `activeRefreshMs`/`idleRefreshMs` adaptive refresh) under a `minTickIntervalMs` ~2/sec ceiling → ~0.8/sec typical, a `maxEngageMs` ~60s per-engagement cap, `maxRequestsPerEngage` runaway backstop, auto-disable after `maxConsecutiveFailures`. All in `GAME_CONFIG.AI_PILOT`. Sectors apply on `/ai-pilot` too and needed no pilot changes: formations only place spawns, and the pilot already holds position when the board is empty (breathers). The pure `buildPilotState`/`decisionToInput`/`buildGrid` are isolated for unit testing (Vitest is set up - `npm test` - but these three have no tests yet).
 
 ## Configuration
 
@@ -142,7 +181,9 @@ Configuration is split across `src/config/`:
 **`gameConfig.ts`** - Tunable game values:
 - Player speed and bounds
 - Bullet speed and fire rate
-- Enemy spawn rate and speeds
+- Enemy spawn rate and speeds (the sector-1 values)
+- `SECTORS`: the difficulty ramp per sector (invader count + cap, spawn-interval decay + floor, approach / dive speed growth + caps), formations (first sector, chance + cap, column / wedge delays, `gapMargin`), `maxConcurrent`, `cleanBonusPerSector`, `breatherMs`, `introMs`, and `mix` (invader-type weights by sector - starting values to tune)
+- Scoring: `POINTS_PER_ENEMY` and the `SCORING` block (kills per multiplier tier, cap, intercept bonus, kill-explosion pitch step/ceiling, HUD badge threshold and STREAK LOST duration)
 - Colors, sizes, etc.
 
 **`shipConfigs.ts`** - Per-ship configuration:
@@ -152,7 +193,7 @@ Configuration is split across `src/config/`:
 
 **`enemyConfigs.ts`** - Per-invader configuration (transform, hitbox, explosion color)
 
-Play bounds are NOT fixed: `PlayAreaManager` intersects the designed `PLAYER_BOUNDS` with the visible frustum at the player plane, so portrait/mobile viewports get a tall, thin play area automatically. Player movement and enemy spawns read `playAreaStore`, not the config directly.
+Play bounds are NOT fixed: `PlayAreaManager` intersects the designed `PLAYER_BOUNDS` with the visible frustum at the player plane, so portrait/mobile viewports get a tall, thin play area automatically. Player movement and enemy spawns read `playAreaStore`, not the config directly. Sector plans store positions as fractions of that corridor and formations are fitted to its width (pattern 14), so the same sector works at 20 units wide and at ~6.4.
 
 ## Controls
 
@@ -168,4 +209,4 @@ CC0 audio/textures came from OpenGameArt (direct file URLs work with curl; kenne
 
 Live at <https://space-assault.vercel.app/>; push-to-main deploys prod. `vercel.json` sets `Cache-Control: immutable, max-age=1y` on `/models`, `/sounds`, `/textures`, `/hdri`. These paths are NOT content-hashed — when replacing an asset, RENAME the file (e.g. `nebula2.webp`), or returning visitors keep the stale cached copy for a year. Vite-hashed JS/CSS and index.html use Vercel defaults and are safe.
 
-The AI pilot's endpoint is a serverless function at `api/pilot.ts` (sharing `api/_pilotCore.ts`). Set `TYPESAFE_API_KEY` in the Vercel project's Environment Variables (server-side only) for it to work in prod. Locally, `npm run dev` serves `/api/pilot` via a Vite dev middleware, so no `vercel dev` is required.
+The AI pilot's endpoint is a serverless function at `api/pilot.ts` (self-contained; no shared helper file). Set `TYPESAFE_API_KEY` in the Vercel project's Environment Variables (server-side only) for it to work in prod. Locally, `npm run dev` serves `/api/pilot` via a Vite dev middleware, so no `vercel dev` is required.

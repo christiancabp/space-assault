@@ -18,6 +18,7 @@ import { AiPilotController } from './ai/AiPilotController';
 import { AI_PILOT_UNLOCKED } from './ai/featureFlag';
 import { LoadingScreen } from './ui/LoadingScreen';
 import { DamageFlash } from './ui/DamageFlash';
+import { SectorBanner } from './ui/SectorBanner';
 import { TouchControls } from './ui/TouchControls';
 import { StartScreen } from './ui/StartScreen';
 import { GameOverScreen } from './ui/GameOverScreen';
@@ -67,6 +68,12 @@ function App() {
       {phase === 'shipSelect' && <ShipSelector />}
       {(phase === 'playing' || phase === 'paused') && <HUD />}
       {(phase === 'playing' || phase === 'paused') && <DamageFlash />}
+      {/* SECTOR n / SECTOR n CLEAR - mounted through a pause like the HUD, but
+          hidden, so a banner that is up resumes as it was instead of making
+          its entrance again; its timing is on the game clock */}
+      {(phase === 'playing' || phase === 'paused') && (
+        <SectorBanner paused={phase === 'paused'} />
+      )}
       {phase === 'playing' && <TouchControls />}
       {phase === 'paused' && <PauseScreen />}
       {phase === 'gameOver' && <GameOverScreen />}

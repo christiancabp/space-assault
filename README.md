@@ -35,10 +35,32 @@ Open <http://localhost:5173>. To play on your phone during development, run `npm
 
 Starting the game goes fullscreen on Android/iPad. On iPhone, use Safari's **Add to Home Screen** and launch from the icon for fullscreen play.
 
+## Scoring
+
+An invader is worth 100 points, times your streak multiplier.
+
+- **Streak** — consecutive kills. It ends when an invader leaks past the ship or the ship is hit. There is no timer: a streak never runs out on its own.
+- **Multiplier** — goes up one step every 4 kills in a row: kills 1-3 pay ×1, the 4th pays ×2, the 8th ×3, up to ×8 from the 28th kill on. The HUD shows it next to the score from ×2, and the explosions rise in pitch as it climbs.
+- **Intercept** — shooting an invader after it has started its dive pays double on top of the multiplier (an intercept at ×2 is worth 400).
+
+The game-over screen shows the run's kills, best streak and the sector reached. The numbers are in `GAME_CONFIG.SCORING` (`src/config/gameConfig.ts`); the rules are in `src/systems/scoring.ts`.
+
+## Sectors
+
+A run is a series of numbered sectors. Each one has a set number of invaders; shoot or outlast them all and you get **SECTOR CLEAR**, a 3-second breather, then the next sector.
+
+- **Ramp** — sector 1 is 8 invaders, one every 1.5 s. Each sector after that adds 2 invaders (up to 30), shortens the gap between spawns by 8% (down to 0.6 s) and speeds the invaders up a little (approach +6% a sector up to ×1.75, dive +4% up to ×1.4).
+- **Formations** — from sector 3 some spawns are a small group instead of a single invader: a **row** with one lane left open, a **column** in one lane, a **wedge** with the point first, or **flanks** on both edges. They get more likely each sector (20% up to 60%). Invaders still only fly straight at you, and a group always leaves a gap wider than your ship, on a narrow phone screen too (the group is thinned out until it does).
+- **Perfect bonus** — clear sector *n* without letting an invader past and you get 500 × *n* points (**PERFECT**). Getting hit doesn't cost you the bonus; the streak multiplier doesn't apply to it.
+- **Invader mix** — the later the sector, the more of the wider invaders.
+
+The HUD shows the current sector. Never more than 14 invaders are on screen at once: a spawn that doesn't fit waits. The numbers are in `GAME_CONFIG.SECTORS`; the rules are in `src/game/sectorPlan.ts` (what a sector contains) and `src/game/sectorDirector.ts` (when it spawns, clears and moves on).
+
 ## Features
 
 - 9 selectable ships (Milano, TIE Fighter, Planet Express, Starship, and more) with animated engine-flame shaders
 - Classic Space Invaders as 3D enemy models (slow approach, then fast dive)
+- Numbered sectors with a difficulty ramp, formations, a breather between sectors and a perfect-clear bonus
 - Neon-arcade visuals: bloom post-processing, shader-based particle explosions, twinkling parallax star field, nebula backdrop
 - Trauma-based screen shake, damage flash, invulnerability blink, score floaters, low-lives warning
 - Sound effects and music with independent volume/mute controls (persisted)
@@ -102,6 +124,7 @@ npm run dev      # Start dev server (localhost:5173)
 npm run build    # Type-check and build for production
 npm run preview  # Preview production build
 npm run lint     # Run ESLint
+npm test         # Run the unit tests (Vitest)
 node scripts/measure-glb.mjs [dir]  # Print GLB bounding boxes (for model configs)
 ```
 
@@ -115,25 +138,26 @@ src/
 ├── config/           # gameConfig (tunables), shipConfigs, enemyConfigs
 ├── effects/          # Explosions, score floaters, engine flames (GLSL)
 ├── entities/         # Player, Enemy, Bullet, Stars, MenuShip
-├── game/             # Canvas, Scene, GameLoop, CameraRig, PlayAreaManager, PostFX
+├── game/             # Canvas, Scene, GameLoop, CameraRig, PlayAreaManager, PostFX, game clock,
+│                     # sectors (sectorPlan, sectorDirector, sectorRuntime), resetRun
 ├── hooks/            # Keyboard input
 ├── input/            # Touch input + fullscreen helper
 ├── invaders/         # Enemy model renderer
 ├── ships/            # Ship model renderer (config-driven)
 ├── shipSelector/     # Ship carousel
-├── stores/           # Zustand stores (game, player, enemy, bullet, effects, settings, playArea)
-├── systems/          # Collision detection
+├── stores/           # Zustand stores (game, player, enemy, bullet, effects, settings, playArea, run)
+├── systems/          # Collision detection, scoring rules (streak multiplier, intercept bonus)
 ├── types/            # TypeScript definitions
 └── ui/               # HUD, menus, loading screen, touch controls, audio settings
 
 api/
-├── _pilotCore.ts     # Shared TypeSafe questions + decision (fn + Vite dev middleware)
-└── pilot.ts          # Vercel serverless function — TypeSafe proxy (keeps the key server-side)
+└── pilot.ts          # Vercel serverless function — TypeSafe proxy (keeps the key server-side);
+                      # self-contained, also reused by the Vite dev middleware
 ```
 
 ## Tuning
 
-All gameplay values live in `src/config/gameConfig.ts` — player/bullet/enemy speeds, spawn rates, explosion particles, screen-shake feel, audio defaults, bloom intensity, and UI feedback timings. Per-model transforms and hitboxes are in `shipConfigs.ts` (ships) and `enemyConfigs.ts` (invaders).
+All gameplay values live in `src/config/gameConfig.ts` — player/bullet/enemy speeds, spawn rates, sectors (`SECTORS`: invaders per sector, speed and spawn-rate ramp, formation chance, invader mix, clean bonus, breather), scoring (`SCORING`: kills per multiplier tier, cap, intercept bonus), explosion particles, screen-shake feel, audio defaults, bloom intensity, and UI feedback timings. Per-model transforms and hitboxes are in `shipConfigs.ts` (ships) and `enemyConfigs.ts` (invaders).
 
 ## Credits
 

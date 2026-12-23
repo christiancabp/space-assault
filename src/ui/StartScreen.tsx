@@ -11,10 +11,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useGameStore } from '../stores/gameStore';
-import { useEnemyStore } from '../stores/enemyStore';
-import { useBulletStore } from '../stores/bulletStore';
 import { usePlayerStore } from '../stores/playerStore';
-import { useEffectsStore } from '../stores/effectsStore';
+import { resetRun } from '../game/resetRun';
 import { getShipConfig } from '../config/shipConfigs';
 import { enterFullscreen } from '../input/touchInput';
 import { AudioSettings } from './AudioSettings';
@@ -23,10 +21,6 @@ import { CreditsScreen } from './CreditsScreen';
 export function StartScreen() {
   const startGame = useGameStore((state) => state.startGame);
   const openShipSelect = useGameStore((state) => state.openShipSelect);
-  const clearEnemies = useEnemyStore((state) => state.clearEnemies);
-  const clearBullets = useBulletStore((state) => state.clearBullets);
-  const clearEffects = useEffectsStore((state) => state.clearEffects);
-  const resetPlayer = usePlayerStore((state) => state.resetPlayer);
   const selectedShipId = usePlayerStore((state) => state.selectedShipId);
   const selectedShipName = getShipConfig(selectedShipId).displayName;
   const [showCredits, setShowCredits] = useState(false);
@@ -36,15 +30,12 @@ export function StartScreen() {
     // On mobile, go fullscreen (hides browser URL bar and bottom controls)
     enterFullscreen();
 
-    // Clear any entities from previous game
-    clearEnemies();
-    clearBullets();
-    clearEffects();
-    resetPlayer();
+    // Clear anything left over from a previous run (entities, clock, timers)
+    resetRun();
 
     // Start the game
     startGame();
-  }, [startGame, clearEnemies, clearBullets, clearEffects, resetPlayer]);
+  }, [startGame]);
 
   // Listen for Enter key to start game (ESC closes credits first)
   useEffect(() => {

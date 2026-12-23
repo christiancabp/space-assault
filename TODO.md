@@ -93,7 +93,7 @@
 - [x] Screen shake on hits (trauma system wired; shake curve TODO in src/game/CameraRig.tsx)
 - [x] Better background (CC0 nebula backdrop + bloom post-processing)
 - [x] Better UI/UX design (invuln blink, damage flash, low-lives vignette, score pop + floaters)
-- [x] Enemy 3d models (GLTF) (Space Invaders models; spawn mix TODO in src/stores/enemyStore.ts)
+- [x] Enemy 3d models (GLTF) (Space Invaders models)
 - [x] Audio settings (music/SFX volume + mute, persisted)
 - [x] Fullscreen on mobile game start (+ home-screen standalone metas for iPhone)
 
@@ -119,12 +119,17 @@
 
 ## Phase 4: Gameplay Depth (Future)
 
+- [x] Streak multiplier with intercept bonus (consecutive kills build ×1-×8, a leak or a hit resets it,
+      a kill on a diving invader pays double; `src/systems/scoring.ts`, `GAME_CONFIG.SCORING`)
 - [ ] Enemy shooting mechanics
 - [ ] Power-ups (spread shot, shields)
-- [ ] Wave-based spawning
-- [ ] Enemy formations and patterns
-- [ ] Level progression (enemies come in waves starting at level 1 with few enemies more enemies added each level)
-- [ ] Difficulty scaling
+- [x] Wave-based spawning (numbered sectors: a set invader count, SECTOR CLEAR, a 3 s breather, 500 x n
+      bonus for letting nothing past; `src/game/sectorDirector.ts`, `GAME_CONFIG.SECTORS`)
+- [x] Enemy formations and patterns (row, column, wedge, flanks from sector 3 - spawn placement and timing
+      only, invaders still fly straight; a group always leaves a gap for the ship; `src/game/sectorPlan.ts`)
+- [x] Level progression (sector 1 has 8 invaders, +2 per sector up to 30)
+- [x] Difficulty scaling (shorter spawn interval, faster approach and dive, more formations, invader mix
+      by sector - the mix weights in `GAME_CONFIG.SECTORS.mix` are starting values to tune)
 - [ ] High score system (localStorage)
 
 ---

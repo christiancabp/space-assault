@@ -9,6 +9,12 @@
  * - useFrame reads the Set directly (no re-renders)
  * - Multiple keys can be pressed simultaneously
  *
+ * The owner (Player) stays mounted while the game is paused, so this hook is
+ * phase-aware: it only swallows Space/arrows during play (the pause screen's
+ * sliders and buttons need them), and it drops every held key the moment
+ * play stops so nothing is stuck down on resume. The rules themselves are the
+ * pure functions below the hook (unit tested).
+ *
  * Usage in components:
  * ```
  * const keys = useKeyboard();
@@ -22,6 +28,8 @@
  */
 
 import { useEffect, useRef } from 'react';
+import { useGameStore } from '../stores/gameStore';
+import type { GamePhase } from '../types/game.types';
 
 // Common key codes for reference:
 // KeyW, KeyA, KeyS, KeyD - WASD keys
@@ -36,29 +44,31 @@ export function useKeyboard() {
   useEffect(() => {
     // Add key to set on keydown
     const handleKeyDown = (event: KeyboardEvent) => {
-      keysPressed.current.add(event.code);
+      recordKeyDown(keysPressed.current, event.code, event.metaKey);
 
-      // Prevent default for game keys (avoid page scrolling with arrows)
-      if (
-        event.code === 'Space' ||
-        event.code === 'ArrowUp' ||
-        event.code === 'ArrowDown' ||
-        event.code === 'ArrowLeft' ||
-        event.code === 'ArrowRight'
-      ) {
+      if (shouldSwallowKey(event.code, useGameStore.getState().phase)) {
         event.preventDefault();
       }
     };
 
     // Remove key from set on keyup
     const handleKeyUp = (event: KeyboardEvent) => {
-      keysPressed.current.delete(event.code);
+      recordKeyUp(keysPressed.current, event.code);
     };
 
     // Clear all keys when window loses focus (prevents stuck keys)
     const handleBlur = () => {
       keysPressed.current.clear();
     };
+
+    // Drop held keys when play stops (pause, game over). A key that was down
+    // at that moment may be released while a menu has focus, or not at all
+    // before resume - either way it must not still read as held.
+    const unsubscribePhase = useGameStore.subscribe((state, prevState) => {
+      if (prevState.phase === 'playing' && state.phase !== 'playing') {
+        keysPressed.current.clear();
+      }
+    });
 
     // Register event listeners
     window.addEventListener('keydown', handleKeyDown);
@@ -67,6 +77,7 @@ export function useKeyboard() {
 
     // Cleanup on unmount
     return () => {
+      unsubscribePhase();
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
@@ -74,6 +85,44 @@ export function useKeyboard() {
   }, []);
 
   return keysPressed;
+}
+
+/**
+ * Prevent default for game keys (avoid page scrolling with arrows) - but only
+ * during play. While paused these keys belong to the pause screen: arrows
+ * move the volume sliders, Space presses a button.
+ */
+export function shouldSwallowKey(code: string, phase: GamePhase): boolean {
+  return (
+    phase === 'playing' &&
+    (code === 'Space' ||
+      code === 'ArrowUp' ||
+      code === 'ArrowDown' ||
+      code === 'ArrowLeft' ||
+      code === 'ArrowRight')
+  );
+}
+
+/**
+ * Note a keydown in the pressed set - unless Cmd is held. macOS sends no keyup
+ * for a key released while Cmd is down, so the letter of a shortcut (Cmd+A on
+ * the pause screen) would otherwise stay "held" and fly the ship into a wall.
+ */
+export function recordKeyDown(keys: Set<string>, code: string, metaKey: boolean): void {
+  if (metaKey) return;
+  keys.add(code);
+}
+
+/**
+ * Note a keyup. Cmd coming up drops everything: a key that went down before
+ * Cmd and was released during it never got its own keyup.
+ */
+export function recordKeyUp(keys: Set<string>, code: string): void {
+  if (code === 'MetaLeft' || code === 'MetaRight') {
+    keys.clear();
+    return;
+  }
+  keys.delete(code);
 }
 
 /**

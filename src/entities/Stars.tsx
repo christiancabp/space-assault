@@ -16,6 +16,7 @@ import { useRef, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config';
+import { wrapStarZ } from './starStream';
 import {
   starVertexShader,
   starFragmentShader,
@@ -80,9 +81,12 @@ function StarLayer({ layer }: { layer: StarLayerConfig }) {
       const zIndex = i * 3 + 2;
       positions[zIndex] += speed * delta;
 
-      // Reset star to far distance when it passes the camera
+      // Send the star back to the far end when it passes the camera. Wrap
+      // (keep the overshoot) rather than snap to resetZ: after one long frame
+      // a snap stacks every star that crossed onto the same plane, and they
+      // then arrive together as a wall from then on (see starStream.ts).
       if (positions[zIndex] > despawnZ) {
-        positions[zIndex] = resetZ;
+        positions[zIndex] = wrapStarZ(positions[zIndex], resetZ, despawnZ);
         positions[i * 3] = (Math.random() - 0.5) * spread.x;
         positions[i * 3 + 1] = (Math.random() - 0.5) * spread.y;
       }

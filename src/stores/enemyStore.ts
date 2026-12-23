@@ -14,7 +14,8 @@
 import { create } from 'zustand';
 import type { Enemy, Vector3, EnemyPhase } from '../types/game.types';
 import { GAME_CONFIG } from '../config';
-import { REGULAR_INVADERS, type InvaderType } from '../config/enemyConfigs';
+import type { InvaderType } from '../config/enemyConfigs';
+import { pickInvaderType } from '../game/sectorPlan';
 import { usePlayAreaStore } from './playAreaStore';
 
 interface EnemyState {
@@ -70,29 +71,52 @@ export const useEnemyStore = create<EnemyState>((set) => ({
 }));
 
 /**
- * TODO(chrisb): pick which invader model each spawn uses — this shapes the
- * game's variety and difficulty flavor. The fallback below is uniform random
- * among the three regular invaders; some directions to consider:
- *
- * - Weighted: small invaders common, big ones rare
- *   (e.g. invader5 50%, invader1 30%, invader3 20%)
- * - Escalation: read useGameStore.getState().score and shift the mix
- *   toward tougher-looking invaders as the score climbs
- * - Boss cameo: every Nth spawn returns 'boss' (it's bigger — 3-unit-wide
- *   hitbox — so it reads as a mini-event). REGULAR_INVADERS excludes it.
- *
- * There's no wrong answer; it's game-design taste. ~5-8 lines.
+ * What the sector director decides for one invader. Positions are fractions
+ * (0..1) of the spawn ranges so a plan made up front still lands inside
+ * whatever the play bounds are when the invader appears.
  */
-function pickInvaderType(): InvaderType {
-  return REGULAR_INVADERS[Math.floor(Math.random() * REGULAR_INVADERS.length)];
+export interface EnemySpawn {
+  xFrac: number;
+  yFrac: number;
+  invaderType: InvaderType;
+  approachSpeed: number;
+  attackSpeed: number;
+}
+
+/**
+ * Width of the corridor invaders spawn across: the spawn x range clamped to
+ * the live play bounds (same clamp as createEnemy).
+ */
+export function spawnCorridorWidth(): number {
+  const { ENEMY_SPAWN_X_RANGE } = GAME_CONFIG;
+  const bounds = usePlayAreaStore.getState().bounds;
+  const xMin = Math.max(ENEMY_SPAWN_X_RANGE.min, bounds.minX);
+  const xMax = Math.min(ENEMY_SPAWN_X_RANGE.max, bounds.maxX);
+  return Math.max(0, xMax - xMin);
 }
 
 /**
  * Helper function to create a new enemy entity
- * Called by EnemyManager when spawning
+ * Called for each spawn the sector director releases (game/sectorRuntime.ts).
+ * Anything the spawn leaves out falls back to the sector-1 game: a random
+ * spot, the sector-1 invader mix (weights in GAME_CONFIG.SECTORS.mix, picked
+ * by sectorPlan's pickInvaderType) and the base speeds.
  */
-export function createEnemy(id: string): Enemy {
-  const { ENEMY_SPAWN_Z, ENEMY_SPAWN_X_RANGE, ENEMY_SPAWN_Y_RANGE, ENEMY_APPROACH_SPEED } = GAME_CONFIG;
+export function createEnemy(id: string, spawn: Partial<EnemySpawn> = {}): Enemy {
+  const {
+    ENEMY_SPAWN_Z,
+    ENEMY_SPAWN_X_RANGE,
+    ENEMY_SPAWN_Y_RANGE,
+    ENEMY_APPROACH_SPEED,
+    ENEMY_ATTACK_SPEED,
+  } = GAME_CONFIG;
+  const {
+    xFrac = Math.random(),
+    yFrac = Math.random(),
+    invaderType = pickInvaderType(1, Math.random),
+    approachSpeed = ENEMY_APPROACH_SPEED,
+    attackSpeed = ENEMY_ATTACK_SPEED,
+  } = spawn;
 
   // Clamp spawn ranges to the live play bounds so enemies always arrive
   // inside the visible corridor (narrower on portrait phones)
@@ -102,26 +126,22 @@ export function createEnemy(id: string): Enemy {
   const yMin = Math.max(ENEMY_SPAWN_Y_RANGE.min, bounds.minY);
   const yMax = Math.min(ENEMY_SPAWN_Y_RANGE.max, bounds.maxY);
 
-  // Random X position within spawn range
-  const spawnX = Math.random() * (xMax - xMin) + xMin;
-
-  // Random Y position within spawn range (vertical variety)
-  const spawnY = Math.random() * (yMax - yMin) + yMin;
-
   return {
     id,
     position: {
-      x: spawnX,
-      y: spawnY,
+      x: xFrac * (xMax - xMin) + xMin,
+      y: yFrac * (yMax - yMin) + yMin,
       z: ENEMY_SPAWN_Z,
     },
     velocity: {
       x: 0,
       y: 0,
-      z: ENEMY_APPROACH_SPEED, // Moving toward player (positive Z)
+      z: approachSpeed, // Moving toward player (positive Z)
     },
     health: 1,
     phase: 'approaching' as EnemyPhase,
-    invaderType: pickInvaderType(),
+    invaderType,
+    approachSpeed,
+    attackSpeed,
   };
 }

@@ -28,6 +28,10 @@ export interface Enemy extends Entity {
   health: number;
   phase: EnemyPhase;
   invaderType: import('../config/enemyConfigs').InvaderType;
+  // Its own speeds (units per second), set at spawn from the sector's
+  // difficulty. It only ever moves in z; x and y stay where it spawned.
+  approachSpeed: number;
+  attackSpeed: number;
 }
 
 // Bullet entity - tracks who fired it for collision logic
@@ -61,4 +65,8 @@ export interface ScoreFloater {
   id: string;
   position: Vector3;
   text: string;
+  variant?: ScoreFloaterVariant; // Styling hook (CSS class); plain when absent
 }
+
+// 'intercept' - the kill was on an invader that had started its dive
+export type ScoreFloaterVariant = 'intercept';

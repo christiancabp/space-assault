@@ -7,10 +7,18 @@
 
 export const GAME_CONFIG = {
   // ============================================
+  // GAME CLOCK
+  // ============================================
+  // Longest step the game clock takes in one frame (seconds). A stalled tab or
+  // a 5 fps frame is played back as slow motion instead of one giant jump.
+  MAX_FRAME_DELTA: 0.1,
+
+  // ============================================
   // PLAYER SETTINGS
   // ============================================
   PLAYER_SPEED: 12,                    // Units per second
   PLAYER_START_LIVES: 3,
+  PLAYER_INVULN_MS: 1500,              // Invulnerability after a hit (game time, so it holds through pause)
   PLAYER_Z: 0,                         // Player's fixed Z position
 
   // Player movement boundaries (X and Y)
@@ -50,9 +58,9 @@ export const GAME_CONFIG = {
   // ENEMY SETTINGS
   // ============================================
   ENEMY_SPAWN_Z: -45,                  // Where enemies appear
-  ENEMY_APPROACH_SPEED: 4,             // Slow approach (Galaga style)
-  ENEMY_ATTACK_SPEED: 15,              // Fast dive attack
-  ENEMY_SPAWN_INTERVAL: 1500,          // Milliseconds between spawns
+  ENEMY_APPROACH_SPEED: 4,             // Slow approach (Galaga style) - sector 1; SECTORS scales it
+  ENEMY_ATTACK_SPEED: 15,              // Fast dive attack - sector 1; SECTORS scales it
+  ENEMY_SPAWN_INTERVAL: 1500,          // Milliseconds between spawns - sector 1; SECTORS shortens it
   ENEMY_ATTACK_TRIGGER_Z: -12,         // Switch to attack phase at this Z
 
   // Enemy spawn X range (random position)
@@ -65,6 +73,50 @@ export const GAME_CONFIG = {
   ENEMY_SIZE: { x: 1.2, y: 1.2, z: 1.2 },
 
   // ============================================
+  // SECTORS (numbered waves; rules in src/game/sectorPlan.ts, flow in sectorDirector.ts)
+  // ============================================
+  // Everything is a function of the sector number n (1-based). Sector 1 is
+  // the plain values above: 8 single invaders, 1500 ms apart, speeds 4 / 15.
+  SECTORS: {
+    baseEnemies: 8,                    // Invaders in sector 1
+    enemiesPerSector: 2,               // Added per sector after that
+    maxEnemies: 30,                    // Cap on a sector's invader count (reached at sector 12)
+
+    spawnIntervalDecay: 0.92,          // ENEMY_SPAWN_INTERVAL is multiplied by this per sector
+    minSpawnIntervalMs: 600,           // Floor for that interval (reached at sector 12)
+
+    approachGrowth: 0.06,              // Approach speed gains this fraction per sector
+    maxApproachScale: 1.75,            // Cap on the approach-speed factor (7 units/s)
+    attackGrowth: 0.04,                // Dive speed gains this fraction per sector
+    maxAttackScale: 1.4,               // Cap on the dive-speed factor (21 units/s)
+
+    formationsFromSector: 3,           // Sectors before this spawn single invaders only
+    baseFormationChance: 0.2,          // Chance a spawn is a formation, in the first formation sector
+    formationChanceGrowth: 0.1,        // Added per sector after that
+    maxFormationChance: 0.6,           // Cap on that chance (reached at sector 7)
+    columnDelayMs: 400,                // Gap between the invaders of a column
+    wedgeRankDelayMs: 350,             // Gap between the ranks of a wedge (point first)
+    gapMargin: 0.6,                    // A group must leave (ship width + 2 x this) of the corridor free
+
+    // Invaders alive at once. Every invader rewrites the whole enemy array
+    // each frame, so this bounds the per-frame cost; a due spawn waits for room.
+    maxConcurrent: 14,
+
+    cleanBonusPerSector: 500,          // x n for clearing sector n with no invader escaping
+    breatherMs: 3000,                  // Quiet time after a sector is cleared (game time)
+    introMs: 1600,                     // How long the SECTOR n banner stays up (game time)
+
+    // Which invader a spawn uses, as weights, by sector (the last entry whose
+    // fromSector is <= n applies). Starting values for the owner to tune:
+    // today the types differ only in looks and hitbox. The boss is never spawned.
+    mix: [
+      { fromSector: 1, weights: { invader5: 60, invader1: 30, invader3: 10 } },
+      { fromSector: 3, weights: { invader5: 40, invader1: 35, invader3: 25 } },
+      { fromSector: 6, weights: { invader5: 25, invader1: 35, invader3: 40 } },
+    ],
+  },
+
+  // ============================================
   // BOUNDARIES
   // ============================================
   DESPAWN_Z: 8,                        // Remove entities past player
@@ -74,6 +126,19 @@ export const GAME_CONFIG = {
   // SCORING
   // ============================================
   POINTS_PER_ENEMY: 100,
+
+  // Streak multiplier + intercept bonus (rules in src/systems/scoring.ts).
+  // No combo timer on purpose: a streak only ends on a leak or a hit, so it
+  // plays the same on a wide desktop field and in the narrow portrait corridor.
+  SCORING: {
+    killsPerTier: 4,                   // Consecutive kills per multiplier step (4th kill pays x2)
+    maxMultiplier: 8,                  // Multiplier cap (reached on the 28th kill)
+    interceptMultiplier: 2,            // Extra factor for killing an invader that is already diving
+    pitchStepPerTier: 0.05,            // Explosion playback rate added per multiplier step above x1
+    maxPitchRate: 1.35,                // Ceiling for that playback-rate factor
+    badgeMinMultiplier: 2,             // HUD badge shows from this multiplier up; losing less is not "a streak"
+    streakLostMs: 1200,                // How long the STREAK LOST notice stays up
+  },
 
   // ============================================
   // CAMERA

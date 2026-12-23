@@ -9,15 +9,20 @@
  *
  * PATTERN: Entity with useFrame for updates
  * - useRef for direct group manipulation (no re-renders)
- * - useFrame for per-frame updates with delta time
+ * - useFrame for per-frame updates on the game clock (so a pause freezes
+ *   movement, fire rate, the double-tap window and a roll in progress)
  * - Keyboard state read from useKeyboard hook
+ *
+ * Stays mounted while paused: position, tilt and any barrel roll in flight
+ * are held in refs and simply carry on when play resumes.
  */
 
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useKeyboard } from '../hooks/useKeyboard';
 import { touchInput } from '../input/touchInput';
+import { createTapTracker, forgetTap, registerTap } from '../input/doubleTap';
 import { aiInput } from '../ai/aiInput';
 import { usePlayerStore } from '../stores/playerStore';
 import { usePlayAreaStore } from '../stores/playAreaStore';
@@ -26,6 +31,7 @@ import { useAiPilotStore } from '../stores/aiPilotStore';
 import { useEnemyStore } from '../stores/enemyStore';
 import { useBulletStore, createPlayerBullet } from '../stores/bulletStore';
 import { GAME_CONFIG } from '../config';
+import { gameClock } from '../game/gameClock';
 import { ShipModel } from '../ships';
 import { playSfx } from '../audio/soundManager';
 
@@ -36,20 +42,26 @@ export function Player() {
   // Keyboard state (Set of pressed key codes)
   const keysPressed = useKeyboard();
 
-  // Track last shot time for fire rate limiting
-  const lastShotTime = useRef(0);
+  // Track last shot time for fire rate limiting. All times here are game-clock
+  // ms, which start at 0 each run - so "never" has to be -Infinity, not 0, or
+  // the first shot would wait out the fire rate.
+  const lastShotTime = useRef(-Infinity);
 
   // Track current roll/pitch for smooth animation
   const currentRoll = useRef(0);
   const currentPitch = useRef(0);
 
-  // Double-tap barrel roll tracking
-  const lastLeftPress = useRef(0);
-  const lastRightPress = useRef(0);
+  // Double-tap barrel roll tracking, one tracker per direction (the window
+  // logic is in input/doubleTap.ts)
+  const leftTap = useRef(createTapTracker());
+  const rightTap = useRef(createTapTracker());
   const prevKeysRef = useRef<Set<string>>(new Set());
   const prevTouchLeft = useRef(false);
   const prevTouchRight = useRef(false);
   const barrelRoll = useRef({ active: false, direction: 0, startTime: 0, startX: 0 });
+
+  // False on any frame that isn't gameplay; lets the first frame back spot a resume
+  const wasPlaying = useRef(false);
 
   // AI vernier target lock: the invader id the pilot is committing to, so it
   // doesn't flip-flop between similar-distance targets (drifting through center).
@@ -61,30 +73,55 @@ export function Player() {
   const setBarrelRolling = usePlayerStore((state) => state.setBarrelRolling);
   const selectedShipId = usePlayerStore((state) => state.selectedShipId);
   const addBullet = useBulletStore((state) => state.addBullet);
-  const phase = useGameStore((state) => state.phase);
+
+  // A roll must never outlive the ship: if we unmount mid-roll (quit to menu
+  // from the pause screen), don't leave the store saying "invincible"
+  useEffect(() => () => setBarrelRolling(false), [setBarrelRolling]);
 
   // Game loop - runs every frame
-  useFrame((state, delta) => {
+  useFrame(() => {
     if (!groupRef.current) return;
 
-    // Classic arcade invulnerability strobe after taking a hit
-    if (isInvulnerable) {
+    // Live phase (not a render closure): the frame a pause lands on is frozen
+    const playing = useGameStore.getState().phase === 'playing';
+
+    // Classic arcade invulnerability strobe after taking a hit. On the game
+    // clock so it stops with everything else; while paused the ship is drawn
+    // solid rather than left frozen on an "off" beat (invisible).
+    if (isInvulnerable && playing) {
       const { invulnBlinkHz } = GAME_CONFIG.UI;
       groupRef.current.visible =
-        Math.floor(state.clock.elapsedTime * invulnBlinkHz * 2) % 2 === 0;
+        Math.floor(gameClock.elapsed * invulnBlinkHz * 2) % 2 === 0;
     } else if (!groupRef.current.visible) {
       groupRef.current.visible = true;
     }
 
     // Don't update when paused or not playing
-    if (phase !== 'playing') return;
+    if (!playing) {
+      wasPlaying.current = false;
+      return;
+    }
 
     const { PLAYER_SPEED, PLAYER_TILT, BARREL_ROLL } = GAME_CONFIG;
     // Live play bounds (shrinks on narrow/portrait viewports)
     const PLAYER_BOUNDS = usePlayAreaStore.getState().bounds;
     const keys = keysPressed.current;
+    const now = gameClock.elapsed * 1000; // game-clock ms (frozen while paused)
+    const delta = gameClock.delta; // clamped game-clock seconds for this frame
+
+    // First frame back from a pause (or of the run). Game time did not move
+    // while paused, so a tap from just before the pause would still be inside
+    // the double-tap window and the next tap would roll; and a key held across
+    // the resume would read as a fresh press. Forget both.
+    if (!wasPlaying.current) {
+      wasPlaying.current = true;
+      forgetTap(leftTap.current);
+      forgetTap(rightTap.current);
+      prevKeysRef.current = new Set(keys);
+      prevTouchLeft.current = touchInput.moveX < -0.6;
+      prevTouchRight.current = touchInput.moveX > 0.6;
+    }
     const prevKeys = prevKeysRef.current;
-    const now = state.clock.elapsedTime * 1000; // ms
 
     // Calculate input direction (-1..1 for each axis)
     let inputX = 0;
@@ -188,21 +225,19 @@ export function Player() {
         const currentX = groupRef.current.position.x;
         // Detect new left press
         if (leftPressed && !wasLeftPressed) {
-          if (now - lastLeftPress.current < BARREL_ROLL.doubleTapThreshold) {
+          if (registerTap(leftTap.current, now, BARREL_ROLL.doubleTapThreshold)) {
             // Trigger barrel roll left (direction 1 = roll left, shift left = negative X)
             barrelRoll.current = { active: true, direction: 1, startTime: now, startX: currentX };
             setBarrelRolling(true);
           }
-          lastLeftPress.current = now;
         }
         // Detect new right press
         if (rightPressed && !wasRightPressed) {
-          if (now - lastRightPress.current < BARREL_ROLL.doubleTapThreshold) {
+          if (registerTap(rightTap.current, now, BARREL_ROLL.doubleTapThreshold)) {
             // Trigger barrel roll right (direction -1 = roll right, shift right = positive X)
             barrelRoll.current = { active: true, direction: -1, startTime: now, startX: currentX };
             setBarrelRolling(true);
           }
-          lastRightPress.current = now;
         }
       }
     }

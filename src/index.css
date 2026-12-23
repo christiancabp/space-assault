@@ -82,12 +82,34 @@ html, body, #root {
   gap: 0.15rem;
 }
 
+/* Second row on the left: the invaders' score, then the current sector.
+   Same height as the ENEMY line alone, so nothing under it moves.
+   Zero width on purpose: the row overflows to the right instead of setting
+   the column's width. ENEMY + SECTOR is wider than the score line, and on a
+   320px phone a column that wide pushed LIVES off the screen. LIVES is on
+   the line above, so the row can run under it. */
+.hud-sub-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.9rem;
+  width: 0;
+  white-space: nowrap;
+}
+
 /* Enemy (escape) score — the invaders' running total, our AI KPI */
 .hud .enemy-score {
   font-size: 0.85rem;
   letter-spacing: 0.1em;
   color: rgba(255, 120, 120, 0.9);
   text-shadow: 0 0 10px rgba(255, 68, 68, 0.4);
+}
+
+/* Current sector — cool blue, to read apart from the red ENEMY score */
+.hud .sector {
+  font-size: 0.85rem;
+  letter-spacing: 0.1em;
+  color: rgba(170, 210, 255, 0.95);
+  text-shadow: 0 0 10px rgba(74, 158, 255, 0.5);
 }
 
 /* Menu overlay - centered */
@@ -556,6 +578,148 @@ html, body, #root {
   100% { transform: scale(1); }
 }
 
+/* Score and streak badge share one line. Everything in the badge is shorter
+   than that line, so the ENEMY row and the AI stats panel under it never move. */
+.score-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  white-space: nowrap;
+}
+
+/* Streak multiplier badge (x2 and up): warm, to read apart from the blue score */
+.streak-badge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35em;
+  padding: 0.15em 0.5em;
+  font-size: 0.8em;
+  line-height: 1;
+  color: #ffd27a;
+  background: rgba(255, 170, 60, 0.12);
+  border: 1px solid rgba(255, 190, 90, 0.55);
+  border-radius: 4px;
+  text-shadow: 0 0 10px rgba(255, 170, 60, 0.7);
+}
+
+.streak-mult {
+  display: inline-block;
+  font-weight: 700;
+  animation: streakPop 0.35s ease-out;
+}
+
+.streak-count {
+  font-size: 0.75em;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+@keyframes streakPop {
+  0% { transform: scale(1.7); text-shadow: 0 0 18px rgba(255, 200, 100, 1); }
+  100% { transform: scale(1); }
+}
+
+/* Takes the badge's place for a moment when a x2+ streak is broken; HUD.tsx
+   removes it and sets the animation duration (SCORING.streakLostMs) */
+.streak-lost {
+  display: inline-flex;
+  gap: 0.35em;
+  font-size: 0.6em;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--color-danger);
+  text-shadow: 0 0 10px rgba(255, 68, 68, 0.8);
+  animation: streakLost 1.2s ease-out forwards;
+}
+
+@keyframes streakLost {
+  0% { opacity: 0; transform: scale(1.3); }
+  12% { opacity: 1; transform: scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (max-width: 640px) {
+  /* Phones: about 90px between the score and LIVES at 390px wide. Drop the
+     word from the badge and stack the notice on two lines to stay inside it. */
+  .streak-label {
+    display: none;
+  }
+
+  .streak-lost {
+    flex-direction: column;
+    gap: 1px;
+  }
+}
+
+/* LIVES stays on one line. If the row ever runs out of width it spills into
+   the side padding instead of dropping "◆◆◆" onto the touch pause button. */
+.hud .lives {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+@media (max-width: 359px) {
+  /* 320px phones: SCORE and LIVES leave about 32px between them at the phone
+     HUD size and the badge needs about 56px. Set the whole HUD a step smaller
+     and tighter so the badge / notice fit, rather than resizing mid-streak. */
+  .hud {
+    font-size: 0.875rem;
+    letter-spacing: 0.06em;
+  }
+}
+
+@media (max-width: 760px) {
+  /* /ai-pilot below about 740px: the centred AI toggle reaches the ENEMY row,
+     so the sector goes under LIVES instead. Any pointer - a narrow desktop
+     window has the same toggle. The strip is above the touch pause button
+     (64px) on phones and above the mini-map (58px) with a mouse. */
+  .hud.ai-route .sector {
+    position: absolute;
+    top: 26px;
+    right: 40px; /* The HUD's side padding, to line up with LIVES */
+    font-size: 0.75rem;
+    line-height: 1.2;
+  }
+}
+
+@media (max-width: 640px) {
+  .hud.ai-route .sector {
+    right: 16px;
+  }
+}
+
+@media (max-width: 379px) {
+  /* Under 380px the engaged toggle (about 180px, centred) reaches under LIVES
+     too and leaves about 50px beside it: "SEC 12" fits there, "SECTOR 12"
+     does not */
+  .hud.ai-route .sector {
+    letter-spacing: 0.06em;
+  }
+
+  .hud.ai-route .sector-word {
+    display: none;
+  }
+
+  .hud.ai-route .sector::before {
+    content: 'SEC';
+  }
+}
+
+@media (max-width: 359px) {
+  /* The 320px HUD row is 3px shorter */
+  .hud.ai-route .sector {
+    top: 23px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The badge just appears; the notice shows steady until HUD.tsx removes it */
+  .streak-mult,
+  .streak-lost {
+    animation: none;
+  }
+}
+
 .hud .lives.danger {
   color: var(--color-danger);
   text-shadow: 0 0 10px rgba(255, 68, 68, 0.8);
@@ -595,6 +759,87 @@ html, body, #root {
   50% { opacity: 1; }
 }
 
+/* ── Sector banner (centre screen: SECTOR n / SECTOR n CLEAR) ── */
+/* The region itself is always there and empty-handed: no pointer events, so a
+   thumb on the joystick or FIRE under it is never intercepted, and below the
+   touch controls (z-index 6). Sits clear of the HUD rows and the AI toggle. */
+.sector-banner {
+  position: absolute;
+  top: max(30%, 150px);
+  left: 0;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  text-align: center;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+/* Fades in on arrival (animation) and out when SectorBanner.tsx marks it
+   leaving (transition). No fill-mode on the animation: a filled last keyframe
+   would outrank the .leaving opacity and the banner would never fade. */
+.sector-banner-card {
+  max-width: 100%;
+  animation: sectorBannerIn 0.45s ease-out;
+  transition: opacity 0.4s ease-in, visibility 0s linear 0.4s;
+}
+
+.sector-banner-card.leaving {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* Paused: out of sight under the pause menu with the entrance held where it
+   was, so resuming carries on instead of playing it again. Opacity on the
+   region, not visibility: the card's own visibility transition would keep it
+   up for 0.4s, and nothing is added to or removed from the status region. */
+.sector-banner.paused {
+  opacity: 0;
+}
+
+.sector-banner.paused .sector-banner-card {
+  animation-play-state: paused;
+}
+
+/* "SECTOR 12 CLEAR" is about 310px at 390px wide and 260px at 320px */
+.sector-banner-title {
+  /* Letter-spacing trails the last letter; this puts the text back on centre */
+  padding-left: 0.15em;
+  font-size: clamp(1.25rem, 7vw, 3rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.15em;
+  text-wrap: balance;
+  color: var(--color-text);
+  text-shadow: 0 0 24px rgba(74, 158, 255, 0.85), 0 0 4px rgba(0, 0, 0, 0.8);
+}
+
+/* PERFECT +1000: warm, like the streak badge, since it is a reward */
+.sector-banner-bonus {
+  margin-top: 0.4em;
+  padding-left: 0.2em;
+  font-size: clamp(0.95rem, 4vw, 1.5rem);
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: #ffd27a;
+  text-shadow: 0 0 14px rgba(255, 170, 60, 0.8), 0 0 4px rgba(0, 0, 0, 0.8);
+}
+
+@keyframes sectorBannerIn {
+  0% { opacity: 0; transform: scale(1.12); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Appears and disappears without the zoom or the fades */
+  .sector-banner-card {
+    animation: none;
+    transition: none;
+  }
+}
+
 /* Score floater ("+100" at kill position, rendered via drei Html) */
 .score-floater {
   font-size: 1.1rem;
@@ -612,6 +857,27 @@ html, body, #root {
   15% { opacity: 1; transform: scale(1.15); }
   30% { transform: scale(1); }
   100% { opacity: 0; transform: scale(0.9); }
+}
+
+/* Intercept (shot mid-dive): warmer and larger than a plain "+100" */
+.score-floater.intercept {
+  font-size: 1.35rem;
+  color: #ffb347;
+  text-shadow: 0 0 12px rgba(255, 140, 40, 0.95);
+}
+
+@media (max-width: 640px) {
+  /* Phones: intercepts happen close to the ship, often in an edge lane, and
+     one line of "INTERCEPT +400" is over half the screen wide. Break at the
+     space ("INTERCEPT" over "+400") so less of it is cut off at the edge. */
+  .score-floater.intercept {
+    display: inline-block;
+    width: min-content;
+    font-size: 1.1rem;
+    line-height: 1.15;
+    text-align: center;
+    white-space: normal;
+  }
 }
 
 /* Game Over specific styles */
@@ -662,6 +928,42 @@ html, body, #root {
   font-size: 2rem;
   margin-bottom: 1rem;
   color: var(--color-text);
+}
+
+/* Run summary under the final score (every run, not only AI-pilot ones) */
+.run-stats {
+  display: flex;
+  flex-wrap: wrap; /* Three stats: wrap rather than overflow if it ever gets tight */
+  justify-content: center;
+  gap: 0.5rem 2.5rem;
+  margin-bottom: 1rem;
+  padding: 0 1rem;
+}
+
+.run-stat dt {
+  font-size: 0.8rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.run-stat dd {
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--color-text);
+  text-shadow: 0 0 8px rgba(74, 158, 255, 0.5);
+}
+
+@media (max-width: 640px) {
+  /* Phones: KILLS / BEST STREAK / SECTOR REACHED on one line (about 290px) */
+  .run-stats {
+    gap: 0.5rem 1.25rem;
+  }
+
+  .run-stat dt {
+    font-size: 0.7rem;
+    letter-spacing: 0.12em;
+  }
 }
 
 /* Controls info section */

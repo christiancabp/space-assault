@@ -31,7 +31,10 @@ import { GAME_CONFIG } from '../config';
 export function Game() {
   // Subscribe to game phase for conditional rendering
   const phase = useGameStore((state) => state.phase);
-  const isPlaying = phase === 'playing';
+  // A run is on screen while playing AND while paused: entities must stay
+  // mounted through a pause or the ship, invaders and bullets would be rebuilt
+  // from scratch on resume. Each one idles itself unless phase === 'playing'.
+  const inRun = phase === 'playing' || phase === 'paused';
 
   // Camera configuration from game config
   const { position, fov } = GAME_CONFIG.CAMERA;
@@ -76,10 +79,11 @@ export function Game() {
         </Suspense>
       )}
 
-      {/* Game entities - only during gameplay */}
-      {isPlaying && (
+      {/* Game entities - for the whole run, including while paused */}
+      {inRun && (
         <Suspense fallback={null}>
-          {/* Central game loop for systems (collision, spawning) */}
+          {/* Steps the game clock, then runs systems (collision). Runs first
+              each frame via useFrame priority, not because it is listed first */}
           <GameLoop />
 
           {/* Player ship */}

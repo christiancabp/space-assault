@@ -73,8 +73,13 @@ export const INVADER_CONFIGS: Record<InvaderType, InvaderConfig> = {
   },
 };
 
-// Regular spawn pool (boss excluded by default - see pickInvaderType)
+// Regular spawn pool (boss excluded - see pickInvaderType in game/sectorPlan.ts)
 export const REGULAR_INVADERS: InvaderType[] = ['invader1', 'invader3', 'invader5'];
+
+// Widest hitbox among them: what the sector planner assumes an invader blocks
+export const WIDEST_REGULAR_INVADER = Math.max(
+  ...REGULAR_INVADERS.map((type) => INVADER_CONFIGS[type].hitbox.width)
+);
 
 export function getInvaderConfig(type: InvaderType): InvaderConfig {
   return INVADER_CONFIGS[type];

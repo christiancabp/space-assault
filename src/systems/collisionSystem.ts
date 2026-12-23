@@ -1,7 +1,9 @@
 /**
  * Collision System - Handles all collision detection
  *
- * Uses simple AABB (Axis-Aligned Bounding Box) collision detection.
+ * Uses simple AABB (Axis-Aligned Bounding Box) collision detection that also
+ * looks at last frame's z positions, so fast closing speeds can't tunnel
+ * (the math lives in collisionMath.ts).
  * Called every frame from GameLoop.
  *
  * PATTERN: System function accessed outside React
@@ -20,27 +22,30 @@ import { GAME_CONFIG } from '../config';
 import { getShipConfig } from '../config';
 import { getInvaderConfig } from '../config/enemyConfigs';
 import { traceEnemy } from '../ai/trace';
+import { gameClock } from '../game/gameClock';
+import { boxesIntersectOrPassed, sweptBoxesIntersect, type Hitbox } from './collisionMath';
+import { killPitchRate } from './scoring';
 
-// Hitbox definition for collision checks
-interface Hitbox {
-  x: number;
-  y: number;
-  z: number;
-  width: number;
-  height: number;
-  depth: number;
-}
+// Per-run state carried between frames. Module-level and exported as one
+// plain object (like gameClock / sectorDirector) so resetRun's tests can see that
+// nothing is left behind; cleared by resetCollisionState.
+export const collisionState = {
+  // Where each bullet and invader was the last time we looked, keyed by id
+  // ("bullet-…" / "enemy-…" never clash)
+  lastSeenZ: new Map<string, number>(),
+  // Game-clock time (seconds) at which post-hit invulnerability ends
+  invulnerableUntil: 0,
+};
 
-/**
- * Check if two hitboxes intersect (AABB collision)
- * Returns true if the boxes overlap on all three axes
- */
-function boxesIntersect(a: Hitbox, b: Hitbox): boolean {
-  return (
-    Math.abs(a.x - b.x) < (a.width + b.width) / 2 &&
-    Math.abs(a.y - b.y) < (a.height + b.height) / 2 &&
-    Math.abs(a.z - b.z) < (a.depth + b.depth) / 2
-  );
+// Scratch map swapped with lastSeenZ every frame, so entries for despawned
+// entities fall out without allocating per frame
+let nextSeenZ = new Map<string, number>();
+
+/** Forget everything carried between frames. Called by resetRun(). */
+export function resetCollisionState(): void {
+  collisionState.lastSeenZ.clear();
+  nextSeenZ.clear();
+  collisionState.invulnerableUntil = 0;
 }
 
 /**
@@ -53,18 +58,29 @@ export function checkCollisions(): void {
   const bullets = useBulletStore.getState().bullets;
   const playerState = usePlayerStore.getState();
   const playerPos = playerState.position;
-  const isInvulnerable = playerState.isInvulnerable || playerState.isBarrelRolling;
   const shipConfig = getShipConfig(playerState.selectedShipId);
 
   // Get store actions
   const removeEnemy = useEnemyStore.getState().removeEnemy;
   const removeBullet = useBulletStore.getState().removeBullet;
-  const addScore = useGameStore.getState().addScore;
+  const registerKill = useGameStore.getState().registerKill;
   const loseLife = useGameStore.getState().loseLife;
   const setInvulnerable = usePlayerStore.getState().setInvulnerable;
   const spawnExplosion = useEffectsStore.getState().spawnExplosion;
   const spawnFloater = useEffectsStore.getState().spawnFloater;
   const addTrauma = useEffectsStore.getState().addTrauma;
+
+  // Post-hit invulnerability runs out on the game clock (not a wall-clock
+  // timer), so it holds through a pause and can't leak into the next run
+  let hitInvulnerable = playerState.isInvulnerable;
+  if (hitInvulnerable && gameClock.elapsed >= collisionState.invulnerableUntil) {
+    setInvulnerable(false);
+    hitInvulnerable = false;
+  }
+  const isInvulnerable = hitInvulnerable || playerState.isBarrelRolling;
+
+  // Last frame's positions (read once: the map is swapped at the end)
+  const lastSeenZ = collisionState.lastSeenZ;
 
   // Define hitbox sizes
   const { BULLET_SIZE } = GAME_CONFIG;
@@ -96,6 +112,8 @@ export function checkCollisions(): void {
       height: BULLET_SIZE.y,
       depth: BULLET_SIZE.z,
     };
+    // First sighting has no history: fall back to "didn't move"
+    const bulletPrevZ = lastSeenZ.get(bullet.id) ?? bullet.position.z;
 
     for (const enemy of enemies) {
       // Skip if already marked for removal
@@ -111,21 +129,30 @@ export function checkCollisions(): void {
         depth: invaderHitbox.depth,
       };
 
-      if (boxesIntersect(bulletHitbox, enemyHitbox)) {
+      const enemyPrevZ = lastSeenZ.get(enemy.id) ?? enemy.position.z;
+
+      if (sweptBoxesIntersect(bulletHitbox, bulletPrevZ, enemyHitbox, enemyPrevZ)) {
         // Hit! Mark both for removal
         bulletsToRemove.add(bullet.id);
         enemiesToRemove.add(enemy.id);
 
-        // Add score
-        addScore(GAME_CONFIG.POINTS_PER_ENEMY);
+        // Score and count the kill. Shooting an invader that has already
+        // started its dive is an intercept and pays extra.
+        const intercept = enemy.phase === 'attacking';
+        const { points, multiplier } = registerKill(intercept);
         traceEnemy('kill', { id: enemy.id });
 
-        // Feedback: particle burst in the invader's color, "+100" floater,
-        // small screen kick, explosion sound
+        // Feedback: particle burst in the invader's color, a floater with the
+        // points actually awarded, small screen kick, and an explosion that
+        // climbs in pitch with the streak multiplier
         spawnExplosion(enemy.position, getInvaderConfig(enemy.invaderType).explosionColor);
-        spawnFloater(enemy.position, `+${GAME_CONFIG.POINTS_PER_ENEMY}`);
+        if (intercept) {
+          spawnFloater(enemy.position, `INTERCEPT +${points}`, 'intercept');
+        } else {
+          spawnFloater(enemy.position, `+${points}`);
+        }
         addTrauma(GAME_CONFIG.SCREEN_SHAKE.traumaPerKill);
-        playSfx('explosion');
+        playSfx('explosion', killPitchRate(multiplier));
 
         // Bullet can only hit one enemy
         break;
@@ -149,7 +176,14 @@ export function checkCollisions(): void {
         depth: invaderHitbox.depth,
       };
 
-      if (boxesIntersect(playerHitbox, enemyHitbox)) {
+      const enemyPrevZ = lastSeenZ.get(enemy.id) ?? enemy.position.z;
+
+      // The plain end-of-frame test, plus an invader that stepped clean through
+      // the ship (which never moves in z). Not the full sweep bullets get: the
+      // ship moves sideways and its roll / invulnerability can end between
+      // frames, so last frame's z overlap must not be replayed against this
+      // frame's x/y - that would hit with an invader that has already gone by.
+      if (boxesIntersectOrPassed(playerHitbox, playerHitbox.z, enemyHitbox, enemyPrevZ)) {
         // Collision with player!
         enemiesToRemove.add(enemy.id);
         loseLife();
@@ -161,17 +195,23 @@ export function checkCollisions(): void {
         playSfx('explosion');
         playSfx('playerHit');
 
-        // Brief invulnerability
+        // Brief invulnerability (expires at the top of a later frame)
         setInvulnerable(true);
-        setTimeout(() => {
-          usePlayerStore.getState().setInvulnerable(false);
-        }, 1500);
+        collisionState.invulnerableUntil =
+          gameClock.elapsed + GAME_CONFIG.PLAYER_INVULN_MS / 1000;
 
         // Only one collision per frame
         break;
       }
     }
   }
+
+  // Remember where everything is now, for next frame's swept test
+  for (const bullet of bullets) nextSeenZ.set(bullet.id, bullet.position.z);
+  for (const enemy of enemies) nextSeenZ.set(enemy.id, enemy.position.z);
+  collisionState.lastSeenZ = nextSeenZ;
+  nextSeenZ = lastSeenZ;
+  nextSeenZ.clear();
 
   // Remove marked entities
   bulletsToRemove.forEach((id) => removeBullet(id));
