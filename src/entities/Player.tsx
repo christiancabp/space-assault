@@ -89,7 +89,7 @@ export function Player() {
     // Calculate input direction (-1..1 for each axis)
     let inputX = 0;
     let inputY = 0;
-    let wantFire = false;
+    let wantFire: boolean;
 
     // Input source: the AI pilot when engaged, otherwise keyboard + touch.
     const aiOn = useAiPilotStore.getState().enabled;

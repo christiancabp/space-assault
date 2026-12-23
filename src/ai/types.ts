@@ -3,7 +3,7 @@
  *
  * `PilotState` is the compact 2D-grid snapshot the browser sends to `/api/pilot`.
  * `PilotDecision` is the normalized result the function returns, composed from
- * Jev's typed answers. The Vercel function (`api/pilot.ts` / `api/_pilotCore.ts`)
+ * Jev's typed answers. The Vercel function (`api/pilot.ts`)
  * mirrors these shapes — keep the two in sync.
  */
 

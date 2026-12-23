@@ -1,12 +1,12 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { decidePilot } from './api/pilot'
+import { decidePilot } from './api/pilot.ts'
 
 /**
  * Dev-only: serve POST /api/pilot from the Vite dev server so the AI pilot works
  * under `npm run dev` without needing `vercel dev`. Production uses the real
- * serverless function at api/pilot.ts; both share ./api/_pilotCore. The key is
- * read server-side (this Node process) and never reaches the client bundle.
+ * serverless function at api/pilot.ts; both call its exported `decidePilot`.
+ * The key is read server-side (this Node process) and never reaches the client bundle.
  */
 function pilotDevApi(apiKey: string): Plugin {
   return {
@@ -59,18 +59,37 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), pilotDevApi(env.TYPESAFE_API_KEY ?? '')],
     build: {
-      rollupOptions: {
+      rolldownOptions: {
+        treeshake: {
+          // @react-three/postprocessing imports n8ao (ambient occlusion) from its
+          // single-file entry, and n8ao ships no `sideEffects` flag, so it was
+          // bundled (~20 KB gzip) although only Bloom is used. Its module scope
+          // only declares constants, so it is safe to drop when nothing imports
+          // from it; using <N8AO> later still works (used exports are kept).
+          moduleSideEffects: [
+            { test: /node_modules[\\/]n8ao[\\/]/, sideEffects: false },
+          ],
+        },
         output: {
           // Split stable vendor code into its own chunks so game-code changes
-          // don't invalidate the (large, rarely-changing) three.js download
-          manualChunks: {
-            react: ['react', 'react-dom'],
-            three: ['three'],
-            r3f: [
-              '@react-three/fiber',
-              '@react-three/drei',
-              '@react-three/postprocessing',
-              'postprocessing',
+          // don't invalidate the (large, rarely-changing) three.js download.
+          // Groups match by file path, so every file of a package lands in its
+          // chunk (incl. react-dom/client, which an entry-name list misses).
+          // Higher priority claims a module first; the trailing separator keeps
+          // `react` from matching react-reconciler and `three` from three-stdlib.
+          codeSplitting: {
+            groups: [
+              {
+                name: 'react',
+                test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+                priority: 3,
+              },
+              { name: 'three', test: /node_modules[\\/]three[\\/]/, priority: 2 },
+              {
+                name: 'r3f',
+                test: /node_modules[\\/](?:@react-three[\\/](?:fiber|drei|postprocessing)|postprocessing)[\\/]/,
+                priority: 1,
+              },
             ],
           },
         },

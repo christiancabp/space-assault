@@ -13,7 +13,20 @@
  * response shape in sync with src/ai/types.ts by hand.
  */
 
-import type { VercelRequest, VercelResponse } from '@vercel/node';
+// Vercel compiles this file against the root tsconfig.json, which sets no
+// `types`; since TypeScript 6 that means no @types packages load by default.
+// Declare the Node dependency here so `process` and `node:http` always resolve.
+/// <reference types="node" />
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+// The two Vercel helper shapes this handler uses, declared locally so the repo
+// doesn't need the @vercel/node package just for types (Vercel builds this
+// function with its own hosted builder either way).
+type VercelRequest = IncomingMessage & { body: unknown };
+type VercelResponse = ServerResponse & {
+  status: (statusCode: number) => VercelResponse;
+  json: (jsonBody: unknown) => VercelResponse;
+};
 
 const TYPESAFE_ENDPOINT = 'https://api.typesafe.ai/v1/systemone';
 
